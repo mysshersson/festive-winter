@@ -892,7 +892,7 @@ final class Scenery {
     }
 
     // 2. Guaranteed valuable ores & gems
-    loot.add(new ItemStack(Items.DIAMOND, 1 + rng.nextInt(4)));
+    loot.add(new ItemStack(Items.DIAMOND, 3 + rng.nextInt(4)));
     loot.add(new ItemStack(Items.EMERALD, 3 + rng.nextInt(7)));
     loot.add(new ItemStack(Items.GOLD_INGOT, 4 + rng.nextInt(7)));
     loot.add(new ItemStack(Items.EXPERIENCE_BOTTLE, 4 + rng.nextInt(9)));
@@ -925,7 +925,7 @@ final class Scenery {
     return switch(rng.nextInt(3)) {
       case 0 -> new ItemStack(Items.ANCIENT_DEBRIS, 1 + rng.nextInt(2));
       case 1 -> new ItemStack(Items.ENCHANTED_GOLDEN_APPLE);
-      default -> new ItemStack(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE);
+      default -> new ItemStack(Items.EMERALD_BLOCK, 2);
     };
   }
 

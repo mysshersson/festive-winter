@@ -9,6 +9,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.world.item.*;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.biome.*;
 import net.minecraft.world.level.levelgen.*;
@@ -609,13 +610,19 @@ public class Smoke {
     var l = h.getLevel();
     var ench=l.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
     int santa=0,viking=0,swords=0;
-    for(int i=0;i<100;i++) {
-      final int roll=i;
+    var pairs = new HashSet<Integer>();
+    int blocks=0;
+    for(int i=0;i<10000;i++) {
+      final int roll=i%100;
       var rng=new Random(54321L+i){
         @Override public int nextInt(int bound) {return bound==100 ? roll : super.nextInt(bound);}
         @Override public boolean nextBoolean() {return roll%2==0;}
       };
-      if(!Scenery.santaTreasure(rng).isEmpty()) santa++;
+      var prize=Scenery.santaTreasure(rng);
+      if(!prize.isEmpty()) santa++;
+      if(prize.is(Items.EMERALD_BLOCK) && prize.getCount()==2) blocks++;
+      else if(!prize.isEmpty() && !prize.is(Items.ANCIENT_DEBRIS) && !prize.is(Items.ENCHANTED_GOLDEN_APPLE))
+        throw new IllegalStateException("Santa rare pool");
       var rare=Landmarks.vikingTreasure(l,rng);
       if(rare.isEmpty()) continue;
       viking++;
@@ -624,12 +631,26 @@ public class Smoke {
       else if(!List.of(Items.DIAMOND_BOOTS,Items.DIAMOND_LEGGINGS,Items.DIAMOND_HELMET,Items.DIAMOND_CHESTPLATE).contains(rare.getItem()))
         throw new IllegalStateException("non-diamond gear");
       var enchants=rare.getEnchantments();
-      if(enchants.getLevel(ench.getOrThrow(sword ? net.minecraft.world.item.enchantment.Enchantments.SHARPNESS
-          : net.minecraft.world.item.enchantment.Enchantments.PROTECTION))!=(sword?5:4) ||
-          enchants.getLevel(ench.getOrThrow(net.minecraft.world.item.enchantment.Enchantments.UNBREAKING))!=3)
-        throw new IllegalStateException("bad enchantment");
+      if(enchants.size()!=2) throw new IllegalStateException("expected two distinct enchants");
+      if(sword) {
+        int mask=0;
+        var keys=List.of(Enchantments.SHARPNESS, Enchantments.FIRE_ASPECT,
+            Enchantments.UNBREAKING, Enchantments.SWEEPING_EDGE);
+        for(int j=0;j<4;j++) {
+          int n=enchants.getLevel(ench.getOrThrow(keys.get(j)));
+          if(n==0) continue;
+          if(n<(j==0?3:1) || n>(j==0?4:j==1?2:3)) throw new IllegalStateException("bad sword levels");
+          mask|=1<<j;
+        }
+        if(Integer.bitCount(mask)!=2) throw new IllegalStateException("wrong sword pair");
+        pairs.add(mask);
+      } else if(enchants.getLevel(ench.getOrThrow(Enchantments.PROTECTION))!=4 ||
+          enchants.getLevel(ench.getOrThrow(Enchantments.UNBREAKING))!=3)
+        throw new IllegalStateException("bad armor");
     }
-    if(santa!=10 || viking!=30 || swords!=15) throw new IllegalStateException("rare chance");
+    if(santa!=1000 || blocks==0 || viking!=3000 || swords!=1500 || pairs.size()!=6)
+      throw new IllegalStateException("rare chance or sword diversity");
+    System.out.println("TREASURE_PASS santa="+santa+" viking="+viking+" pairs="+pairs.size());
     h.succeed();
   }
 
@@ -644,6 +665,10 @@ public class Smoke {
     var santa = new BlockPos(cp.getMinBlockX()+8,72,cp.getMinBlockZ()+8);
     Scenery.buildCabin(l,santa,321);
     Scenery.Cabins.of(l).record(chunk,santa);
+    var santaChest=(net.minecraft.world.Container)l.getBlockEntity(santa.offset(2,1,4));
+    int diamonds=santaChest.countItem(Items.DIAMOND);
+    if(diamonds<3 || diamonds>6 || santaChest.countItem(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE)>0)
+      throw new IllegalStateException("Santa chest");
     player.setPos(santa.getX()+.5,santa.getY()+1,santa.getZ()+.5);
     Landmarks.visit(l,player);
     var cabinAdv=l.getServer().getAdvancements().get(Winter.id("explore/cabin"));
@@ -675,6 +700,18 @@ public class Smoke {
       for(int i=0;i<27;i++) if(!chest.getItem(i).isEmpty()){count++;last=i;}
       if(count<5 || last<count || !l.getBlockState(chestPos.above()).isAir())
         throw new IllegalStateException("loot "+kind);
+      if(kind.equals("viking")) {
+        int fish=chest.countItem(Items.COOKED_COD)+chest.countItem(Items.COOKED_SALMON);
+        int iron=chest.countItem(Items.IRON_INGOT);
+        if(fish<4 || fish>8 || iron<5 || iron>12 || chest.countItem(Items.IRON_AXE)!=1)
+          throw new IllegalStateException("viking supplies");
+        for(int slot=0;slot<27;slot++) {
+          var item=chest.getItem(slot);
+          if(item.is(Items.IRON_AXE) && item.getEnchantments().getLevel(l.registryAccess()
+              .lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.SHARPNESS))!=4)
+            throw new IllegalStateException("axe");
+        }
+      }
       var adv=l.getServer().getAdvancements().get(Winter.id("explore/"+kind));
       if(adv==null) throw new IllegalStateException("missing advancement "+kind);
       player.setPos(p.getX()+.5,p.getY()+3,p.getZ()+.5);

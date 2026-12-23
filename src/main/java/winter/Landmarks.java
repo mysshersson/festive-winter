@@ -214,9 +214,20 @@ final class Landmarks extends SavedData {
     boolean sword = rng.nextBoolean();
     var stack = new ItemStack(sword ? Items.DIAMOND_SWORD : armor[rng.nextInt(armor.length)]);
     var ench = l.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
-    stack.enchant(
-        ench.getOrThrow(sword ? Enchantments.SHARPNESS : Enchantments.PROTECTION), sword ? 5 : 4);
-    stack.enchant(ench.getOrThrow(Enchantments.UNBREAKING), 3);
+    if (sword) {
+      // Draw two different entries without replacement. All six pairs are equally likely.
+      var pool = new ArrayList<>(List.of(Enchantments.SHARPNESS, Enchantments.FIRE_ASPECT,
+          Enchantments.UNBREAKING, Enchantments.SWEEPING_EDGE));
+      for (int i = 0; i < 2; i++) {
+        var key = pool.remove(rng.nextInt(pool.size()));
+        int level = key.equals(Enchantments.SHARPNESS) ? 3 + rng.nextInt(2)
+            : 1 + rng.nextInt(key.equals(Enchantments.FIRE_ASPECT) ? 2 : 3);
+        stack.enchant(ench.getOrThrow(key), level);
+      }
+    } else {
+      stack.enchant(ench.getOrThrow(Enchantments.PROTECTION), 4);
+      stack.enchant(ench.getOrThrow(Enchantments.UNBREAKING), 3);
+    }
     return stack;
   }
 
@@ -484,7 +495,14 @@ final class Landmarks extends SavedData {
           if (!rare.isEmpty()) contents.add(rare);
           var axe = new ItemStack(Items.IRON_AXE);
           axe.set(DataComponents.CUSTOM_NAME, Component.literal("Секира ярла"));
+          axe.enchant(level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT)
+              .getOrThrow(Enchantments.SHARPNESS), 4);
           contents.add(axe);
+          contents.add(new ItemStack(Items.IRON_INGOT, 5 + rng.nextInt(8)));
+          contents.add(new ItemStack(rng.nextBoolean() ? Items.COOKED_SALMON : Items.COOKED_COD,
+              4 + rng.nextInt(5)));
+          contents.add(new ItemStack(Items.LEATHER, 2 + rng.nextInt(4)));
+          if (rng.nextBoolean()) contents.add(new ItemStack(Items.FISHING_ROD));
           contents.add(new ItemStack(Items.SHIELD));
           contents.add(new ItemStack(Items.IRON_SPEAR));
           contents.add(new ItemStack(Items.CHAINMAIL_HELMET));
