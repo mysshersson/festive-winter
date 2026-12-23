@@ -582,11 +582,11 @@ final class Landmarks extends SavedData {
           if (rng.nextBoolean()) contents.add(new ItemStack(Items.FISHING_ROD));
           contents.add(new ItemStack(Items.SHIELD));
           contents.add(new ItemStack(Items.IRON_SPEAR));
-          contents.add(new ItemStack(Items.CHAINMAIL_HELMET));
           contents.add(new ItemStack(Items.SPRUCE_BOAT));
           contents.add(new ItemStack(Items.GOLD_INGOT, 2 + rng.nextInt(5)));
           if (rng.nextInt(5) == 0) contents.add(new ItemStack(Items.TRIDENT));
           pools.viking(contents);
+          if (rng.nextInt(100)<30) contents.add(new ItemStack(items.get("thor_horn")));
         }
       }
       if (!kind.equals("gingerbread")) contents.add(new ItemStack(Items.IRON_NUGGET, 3 + rng.nextInt(8)));

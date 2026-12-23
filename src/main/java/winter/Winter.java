@@ -232,6 +232,7 @@ public class Winter implements net.fabricmc.api.ModInitializer {
     item("cocoa", Items.HONEY_BOTTLE, 15, MobEffects.REGENERATION);
     item("gingerbread", Items.COOKIE, 10, MobEffects.SPEED);
     item("candy", Items.COOKIE, 30, MobEffects.HASTE);
+    ThorHorn.register();
     FestiveBook.register();
 
     net.fabricmc.fabric.api.resource.conditions.v1.ResourceConditions.register(GiftRecipes.TYPE);

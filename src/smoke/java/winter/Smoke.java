@@ -1,6 +1,10 @@
 package winter;
 
 import java.util.*;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.effect.*;
 import static net.minecraft.world.level.block.state.properties.BlockStateProperties.*;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
@@ -102,16 +106,85 @@ public class Smoke {
         if(living.size()!=(pier?1:0))throw new AssertionError("living entities "+kind+" "+living.size());
         if(pier){
           var trophy=(net.minecraft.world.entity.decoration.ArmorStand)living.getFirst();
-          int pieces=0;
+          int pieces=0,chain=0;
           for(var slot:List.of(net.minecraft.world.entity.EquipmentSlot.HEAD,net.minecraft.world.entity.EquipmentSlot.CHEST,
               net.minecraft.world.entity.EquipmentSlot.LEGS,net.minecraft.world.entity.EquipmentSlot.FEET))
-            if(!trophy.getItemBySlot(slot).isEmpty())pieces++;
+            if(!trophy.getItemBySlot(slot).isEmpty()){
+              var type=trophy.getItemBySlot(slot).getItem();
+              if(type==Items.CHAINMAIL_HELMET||type==Items.CHAINMAIL_CHESTPLATE||type==Items.CHAINMAIL_LEGGINGS)chain++;
+              else pieces++;
+            }
+          if(chain!=1)throw new AssertionError("missing chainmail");
           if(pieces<1||pieces>2||trophy.isMarker()||!Table.supported(l,trophy.blockPosition()))throw new AssertionError("trophy");
         }
         System.out.println("ARCH "+kind+" "+terrain+" "+(x1-x0+1)+"x"+(y1-y0+1)+"x"+(z1-z0+1)+" "+count+" "+gifts+" "+fires+" "+micros);
       }
     }
     java.nio.file.Files.write(java.nio.file.Path.of("architecture.txt"),report);
+    h.succeed();
+  }
+
+  @GameTest public void horn(GameTestHelper h) {
+    var l=h.getLevel();
+    var rng=new Random(94824);
+    var item=Winter.items.get("thor_horn");
+    int found=0;
+    for(int i=0;i<10000;i++){
+      var chest=Landmarks.Builder.contents(l,"viking",rng);
+      if(chest.size()>27 || chest.stream().anyMatch(s->s.is(Items.CHAINMAIL_HELMET)))throw new AssertionError("chest");
+      long horns=chest.stream().filter(s->s.is(item)).count();
+      if(horns>1)throw new AssertionError("duplicate");
+      found+=horns;
+    }
+    if(found<2850||found>3150)throw new AssertionError("rolls "+found);
+    var p=h.makeMockServerPlayerInLevel();
+    try{
+      var horn=new ItemStack(item);
+      p.setItemInHand(InteractionHand.MAIN_HAND,horn);
+      var drink=new ItemStack(Items.POTION);
+      drink.set(DataComponents.POTION_CONTENTS,PotionContents.EMPTY
+          .withEffectAdded(new MobEffectInstance(MobEffects.SPEED,203))
+          .withEffectAdded(new MobEffectInstance(MobEffects.POISON,100)));
+      for(int i=1;i<=9;i++){
+        p.setItemInHand(InteractionHand.OFF_HAND,drink.copy());
+        if(!ThorHorn.pour(p,horn)||ThorHorn.charges(horn)!=i || !p.getOffhandItem().is(Items.GLASS_BOTTLE))
+          throw new AssertionError("fill "+i);
+        var empty=p.getOffhandItem();
+        p.setItemInHand(InteractionHand.OFF_HAND,ItemStack.EMPTY);
+        p.getInventory().add(empty);
+        if(i==1){
+          p.setItemInHand(InteractionHand.OFF_HAND,new ItemStack(Winter.items.get("cocoa")));
+          if(ThorHorn.pour(p,horn))throw new AssertionError("mixed");
+        }
+      }
+      p.setItemInHand(InteractionHand.OFF_HAND,drink.copy());
+      if(ThorHorn.pour(p,horn)||!p.getOffhandItem().is(Items.POTION))throw new AssertionError("overflow");
+      var ops=l.registryAccess().createSerializationContext(NbtOps.INSTANCE);
+      horn=ItemStack.CODEC.parse(ops,ItemStack.CODEC.encodeStart(ops,horn).getOrThrow()).getOrThrow();
+      p.setItemInHand(InteractionHand.MAIN_HAND,horn);
+      var client=((ThorHorn)item).getPolymerItemStack(horn,TooltipFlag.NORMAL,
+          ((net.fabricmc.fabric.api.networking.v1.context.PacketContextProvider)p.connection).getPacketContext(),
+          l.registryAccess());
+      if(client.getUseAnimation()!=ItemUseAnimation.DRINK || client.getUseDuration(p)!=20
+          || !Winter.id("thor_horn").equals(client.get(DataComponents.ITEM_MODEL))
+          || !client.get(DataComponents.LORE).lines().getFirst().getString().contains("9/9")
+          || client.has(DataComponents.USE_REMAINDER))throw new AssertionError("Polymer "+client.getComponents());
+      if(horn.getUseDuration(p)!=20 || horn.getUseAnimation()!=ItemUseAnimation.DRINK)throw new AssertionError("duration");
+      p.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE,500));
+      horn.finishUsingItem(l,p);
+      if(ThorHorn.charges(horn)!=8 || horn.getCount()!=1 || p.getInventory().countItem(Items.GLASS_BOTTLE)!=9)
+        throw new AssertionError("consumption "+ThorHorn.charges(horn)+" bottles "+p.getInventory().countItem(Items.GLASS_BOTTLE));
+      if(p.getEffect(MobEffects.SPEED).getDuration()!=233||p.getEffect(MobEffects.POISON).getDuration()!=100
+          ||p.getEffect(MobEffects.FIRE_RESISTANCE).getDuration()!=500)throw new AssertionError("duration "+p.getActiveEffects());
+      for(int i=0;i<9;i++)horn.finishUsingItem(l,p);
+      if(ThorHorn.charges(horn)!=0||horn.getCount()!=1 ||p.getInventory().countItem(Items.GLASS_BOTTLE)!=9)
+        throw new AssertionError("empty");
+      p.setItemInHand(InteractionHand.OFF_HAND,new ItemStack(Winter.items.get("cocoa")));
+      if(!ThorHorn.pour(p,horn))throw new AssertionError("cocoa");
+      horn.finishUsingItem(l,p);
+      if(p.getEffect(MobEffects.REGENERATION).getDuration()!=345)throw new AssertionError("cocoa bonus");
+      System.out.println("HORN_OK found="+found+" speed=233 poison=100 bottles=9 cocoa=345");
+    }finally{l.getServer().getPlayerList().remove(p);}
     h.succeed();
   }
 

@@ -57,7 +57,18 @@ final class Supplies {
     var stand=new ArmorStand(l,p.getX()+.5,p.getY(),p.getZ()+.5);
     stand.setYRot(180);
     stand.setNoGravity(true);
-    gear(l,new Random(Scenery.mix(seed^0xA83FD2L))).forEach(stand::setItemSlot);
+    var equipment=gear(l,new Random(Scenery.mix(seed^0xA83FD2L)));
+    equipment.forEach(stand::setItemSlot);
+    // Keep every diamond trophy, using one free slot for the former chest bonus.
+    for(var slot:ARMOR) if(!equipment.containsKey(slot)){
+      stand.setItemSlot(slot,new ItemStack(switch(slot){
+        case HEAD->Items.CHAINMAIL_HELMET;
+        case CHEST->Items.CHAINMAIL_CHESTPLATE;
+        case LEGS->Items.CHAINMAIL_LEGGINGS;
+        default->throw new IllegalStateException();
+      }));
+      break;
+    }
     l.addFreshEntity(stand);
   }
 }

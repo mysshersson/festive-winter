@@ -176,8 +176,9 @@ final class FestiveBook {
         new GuiElementBuilder(Items.SNOWBALL)
             .setName(styled("❄ Зимний сезон Festive Winter", 0x74C0FC, true))
             .addLoreLine(styled("• Ищи Санту среди льдов, пряничный дом на склоне.", 0xC9D6E3, false))
-            .addLoreLine(styled("• Дом викинга стоит на замёрзшем озере.", 0xC9D6E3, false))
-            .addLoreLine(styled("• Подарки в санях и у Санты может открыть любой.", 0xC9D6E3, false))
+            .addLoreLine(styled("• Лонгхаусы стоят на льду озёр и скалистых берегах.", 0xC9D6E3, false))
+            .addLoreLine(styled("• В сундуке ярла можно найти Рог Тора.", 0xFFD43B, false))
+          .addLoreLine(styled("• Подарки в санях и у Санты может открыть любой.", 0xC9D6E3, false))
             .addLoreLine(styled("• В зимних деревнях стоят настоящие нарядные ёлки.", 0xC9D6E3, false))
             .addLoreLine(styled("• ПКМ по гигантской трости из бетона даёт леденец.", 0xFFD43B, false))
             .build());

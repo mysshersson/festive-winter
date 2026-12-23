@@ -7,6 +7,7 @@ import net.minecraft.core.BlockPos;
 import java.util.*;
 
 public class FocusedSmoke {
+  @GameTest public void horn(GameTestHelper h){new Smoke().horn(h);}
   @GameTest public void rooms(GameTestHelper h) throws Exception {
     new Smoke().architecture(h,1);
   }
