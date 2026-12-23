@@ -1,6 +1,7 @@
 package winter;
 
 import static winter.Winter.*;
+import static net.minecraft.world.level.block.state.properties.BlockStateProperties.*;
 
 import com.mojang.serialization.Codec;
 import java.util.*;
@@ -104,7 +105,11 @@ final class Scenery {
             loadedCanes.put(key, generated ? Optional.empty() : findCane(c, hash));
           }
           if (!generated) {
-            Cabins.of(l).inspect(c);
+            var index = Cabins.of(l);
+            index.inspect(c);
+            var floor = index.positions.get(key);
+            if (floor != null && on("decor") && pending.size() < 256)
+              pending.add(new Spot(l, floor, "repair", 0));
             return;
           }
           if (!on("decor")) return;
@@ -356,7 +361,7 @@ final class Scenery {
 
     boolean loaded() {
       return switch (kind) {
-        case "cabin" -> corners(-5, -5, 5, 6);
+        case "cabin", "repair" -> corners(-5, -5, 5, 6);
         case "tree" -> corners(-2, -2, 2, 2);
         case "cane" -> corners(0, 0, 2, 0);
         default -> false;
@@ -370,6 +375,9 @@ final class Scenery {
 
     void build() {
       switch (kind) {
+        case "repair" -> {
+          if (Cabins.intact(level.getChunkAt(pos), pos)) repairCabin(level, pos);
+        }
         case "cabin" -> {
           buildCabin(level, pos, seed);
           Cabins.of(level).record(level.getChunkAt(pos), pos);
@@ -490,13 +498,13 @@ final class Scenery {
             set(l, p, Blocks.STRIPPED_SPRUCE_LOG.defaultBlockState());
           } else if ((dy == 2 || dy == 3) && edgeX && (dz == 0 || dz == 1)) {
             // 2x2 side windows
-            set(l, p, Blocks.GLASS_PANE.defaultBlockState());
+            set(l, p, joined(Blocks.GLASS_PANE.defaultBlockState(), false));
           } else if ((dy == 2 || dy == 3) && dz == -3 && Math.abs(dx) == 2) {
             // Front windows flanking the door
-            set(l, p, Blocks.GLASS_PANE.defaultBlockState());
+            set(l, p, joined(Blocks.GLASS_PANE.defaultBlockState(), true));
           } else if (dy == 2 && dz == 5 && Math.abs(dx) == 2) {
             // Back windows flanking the fireplace
-            set(l, p, Blocks.GLASS_PANE.defaultBlockState());
+            set(l, p, joined(Blocks.GLASS_PANE.defaultBlockState(), true));
           } else {
             set(l, p, Blocks.SPRUCE_PLANKS.defaultBlockState());
           }
@@ -570,12 +578,6 @@ final class Scenery {
         set(l, origin.offset(dx, 5, -4), Blocks.SNOW.defaultBlockState());
       }
     }
-    // Welcome lantern hanging on porch
-    set(
-        l,
-        origin.offset(1, 3, -4),
-        Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true));
-
     // --- 5. Steep A-Frame Roof (y = 4..9) with Stone-Brick Trim & Snow ---
     // Gable triangles at dz = -3 and dz = +5
     for (int dz : new int[] {-3, 5}) {
@@ -584,7 +586,7 @@ final class Scenery {
         int maxW = 4 - step;
         for (int dx = -maxW; dx <= maxW; dx++) {
           if (y == 6 && dx == 0) {
-            set(l, origin.offset(dx, y, dz), Blocks.GLASS_PANE.defaultBlockState());
+            set(l, origin.offset(dx, y, dz), joined(Blocks.GLASS_PANE.defaultBlockState(), true));
           } else {
             set(l, origin.offset(dx, y, dz), Blocks.SPRUCE_PLANKS.defaultBlockState());
           }
@@ -646,7 +648,7 @@ final class Scenery {
         origin.offset(0, 1, 5),
         Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.LIT, true));
     // Fireplace iron grate + stone brick mantelpiece
-    set(l, origin.offset(0, 1, 4), Blocks.IRON_BARS.defaultBlockState());
+    frameHearth(l, origin.offset(0, 1, 4), Blocks.IRON_BARS.defaultBlockState());
     set(
         l,
         origin.offset(0, 2, 5),
@@ -667,21 +669,24 @@ final class Scenery {
         Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.LIT, true));
 
     // --- 7. Full Cozy Interior ---
-    // Patterned red & white festive rug in the center
-    for (int dx = -1; dx <= 1; dx++) {
-      for (int dz = 0; dz <= 2; dz++) {
-        boolean center = (dx == 0 && dz == 1);
-        set(
-            l,
-            origin.offset(dx, 1, dz),
-            (center ? WHITE_CARPET : RED_CARPET).defaultBlockState());
+    // Woven runner with a stepped ivory diamond and dark green borders.
+    String[] rug = {"GRG", "RWR", "WRW", "RWR", "GRG"};
+    var green = vanillaBlock("green_carpet");
+    for (int row = 0; row < rug.length; row++) {
+      for (int x = -1; x <= 1; x++) {
+        Block yarn = switch (rug[row].charAt(x + 1)) {
+          case 'W' -> WHITE_CARPET;
+          case 'G' -> green;
+          default -> RED_CARPET;
+        };
+        set(l, origin.offset(x, 1, row - 2), yarn.defaultBlockState());
       }
     }
 
     // Timber cross-beams & hanging chandelier (warmly illuminates the whole cabin!)
     for (int dx = -3; dx <= 3; dx++) {
-      set(l, origin.offset(dx, 5, 0), Blocks.STRIPPED_SPRUCE_LOG.defaultBlockState());
-      set(l, origin.offset(dx, 5, 3), Blocks.STRIPPED_SPRUCE_LOG.defaultBlockState());
+      set(l, origin.offset(dx, 5, 0), Blocks.STRIPPED_SPRUCE_LOG.defaultBlockState().setValue(AXIS, Direction.Axis.X));
+      set(l, origin.offset(dx, 5, 3), Blocks.STRIPPED_SPRUCE_LOG.defaultBlockState().setValue(AXIS, Direction.Axis.X));
     }
     set(l, origin.offset(0, 7, 1), Blocks.IRON_CHAIN.defaultBlockState());
     set(l, origin.offset(0, 6, 1), Blocks.IRON_CHAIN.defaultBlockState());
@@ -742,6 +747,8 @@ final class Scenery {
       fillSupplyBarrel(barrel, rng);
     }
 
+    decorateCabin(l, origin);
+
     // Treasure Chest (beside fireplace at (2, 1, 4) with valuable vanilla loot + music discs!)
     BlockPos chestPos = origin.offset(2, 1, 4);
     set(
@@ -753,8 +760,86 @@ final class Scenery {
     }
   }
 
+  private static BlockState joined(BlockState state, boolean alongX) {
+    return alongX ? state.setValue(EAST, true).setValue(WEST, true)
+        : state.setValue(NORTH, true).setValue(SOUTH, true);
+  }
+
+  private static void reconnect(ServerLevel l, BlockPos p, boolean alongX) {
+    BlockState pane = l.getBlockState(p);
+    if (!pane.is(Blocks.GLASS_PANE)) return;
+    for (Direction side : alongX ? List.of(Direction.EAST, Direction.WEST)
+        : List.of(Direction.NORTH, Direction.SOUTH)) {
+      var adjacent = l.getBlockState(p.relative(side));
+      if (!adjacent.is(Blocks.GLASS_PANE) && !adjacent.isSolidRender()) return;
+    }
+    var fixed = joined(pane, alongX);
+    if (pane != fixed) set(l, p, fixed);
+  }
+
+  // Only repair matching original fittings. Do not rebuild missing windows or refill loot.
+  static void repairCabin(ServerLevel l, BlockPos o) {
+    for (int side : new int[] {-1, 1}) {
+      for (int y = 2; y <= 3; y++) {
+        reconnect(l, o.offset(4 * side, y, 0), false);
+        reconnect(l, o.offset(4 * side, y, 1), false);
+        reconnect(l, o.offset(2 * side, y, -3), true);
+      }
+      reconnect(l, o.offset(2 * side, 2, 5), true);
+    }
+    reconnect(l, o.offset(0, 6, -3), true);
+    var grate = o.offset(0, 1, 4);
+    var bars = l.getBlockState(grate);
+    if (!bars.is(Blocks.IRON_BARS) || bars.getValue(EAST) || bars.getValue(WEST)
+        || bars.getValue(NORTH) || bars.getValue(SOUTH)
+        || !l.getBlockState(grate.south()).is(Blocks.CAMPFIRE)
+        || !l.getBlockState(grate.above()).is(Blocks.STONE_BRICK_SLAB)) return;
+    for (var support : List.of(grate.east(), grate.west())) {
+      if (!l.getBlockState(support).isAir()
+          || !l.getBlockState(support.above()).is(Blocks.STONE_BRICK_SLAB)) return;
+    }
+    frameHearth(l, grate, bars);
+  }
+
+  private static void frameHearth(ServerLevel l, BlockPos grate, BlockState bars) {
+    set(l, grate.west(), Blocks.CHISELED_STONE_BRICKS.defaultBlockState());
+    set(l, grate.east(), Blocks.CHISELED_STONE_BRICKS.defaultBlockState());
+    set(l, grate, joined(bars, true));
+  }
+
+  private static void decorateCabin(ServerLevel l, BlockPos o) {
+    var fir = Blocks.SPRUCE_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true);
+    var lamp = Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true);
+    var candles = vanillaBlock("red_candle").defaultBlockState().setValue(LIT, true);
+    // Draped greenery beneath the rear beam, with a lower light in the middle.
+    for (int side : new int[] {-1, 1}) {
+      set(l, o.offset(side * 3, 4, 3), fir);
+      set(l, o.offset(side * 2, 4, 3), lamp);
+      set(l, o.offset(side, 4, 3), fir);
+      set(l, o.offset(side, 3, 4), candles.setValue(CANDLES, side < 0 ? 2 : 3));
+      set(l, o.offset(side * 2, 3, -4), fir);
+      set(l, o.offset(side, 3, -4), lamp);
+    }
+    set(l, o.offset(0, 4, 3), RED_WOOL.defaultBlockState());
+    set(l, o.offset(0, 3, 3), lamp);
+    set(l, o.offset(0, 3, -4), fir);
+    set(l, o.offset(0, 3, 4), Blocks.CHISELED_STONE_BRICKS.defaultBlockState());
+
+    // A cartographer's desk beside the bed, a pantry and a reading alcove.
+    set(l, o.offset(-3, 1, 1), Blocks.CARTOGRAPHY_TABLE.defaultBlockState());
+    set(l, o.offset(-3, 2, 1), Blocks.CANDLE.defaultBlockState()
+        .setValue(CANDLES, 3).setValue(LIT, true));
+    set(l, o.offset(-3, 3, 4), Blocks.POTTED_FERN.defaultBlockState());
+    set(l, o.offset(3, 1, 4), Blocks.BOOKSHELF.defaultBlockState());
+    set(l, o.offset(3, 2, 4), Blocks.DECORATED_POT.defaultBlockState());
+    set(l, o.offset(3, 3, -1), Blocks.SPRUCE_TRAPDOOR.defaultBlockState()
+        .setValue(TrapDoorBlock.HALF, Half.TOP).setValue(TrapDoorBlock.FACING, Direction.WEST));
+    set(l, o.offset(3, 4, -1), Blocks.POTTED_RED_MUSHROOM.defaultBlockState());
+  }
+
   private static BlockState weatheredStone(Random rng) {
     int r = rng.nextInt(10);
+    if (r == 0) return Blocks.MOSSY_COBBLESTONE.defaultBlockState();
     if (r < 2) return Blocks.CRACKED_STONE_BRICKS.defaultBlockState();
     if (r < 4) return Blocks.COBBLESTONE.defaultBlockState();
     return Blocks.STONE_BRICKS.defaultBlockState();

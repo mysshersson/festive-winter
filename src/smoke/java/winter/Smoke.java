@@ -1,6 +1,7 @@
 package winter;
 
 import java.util.*;
+import static net.minecraft.world.level.block.state.properties.BlockStateProperties.*;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -628,6 +629,44 @@ public class Smoke {
     if (!Scenery.Cabins.intact(chunk, floor) || !l.getBlockState(floor.above(15)).isAir())
       throw new IllegalStateException("cabin not detected or trunk left over");
 
+    for (int side : new int[]{-1, 1}) {
+      for (int y = 2; y <= 3; y++) {
+        for (int z = 0; z <= 1; z++) {
+          var pane = l.getBlockState(floor.offset(4 * side, y, z));
+          if (!pane.is(Blocks.GLASS_PANE) || !pane.getValue(NORTH) || !pane.getValue(SOUTH))
+            throw new IllegalStateException("side window " + pane);
+        }
+        var front = l.getBlockState(floor.offset(2 * side, y, -3));
+        if (!front.is(Blocks.GLASS_PANE) || !front.getValue(EAST) || !front.getValue(WEST))
+          throw new IllegalStateException("front window " + front);
+      }
+      var back = l.getBlockState(floor.offset(side * 2, 2, 5));
+      if (!back.getValue(EAST) || !back.getValue(WEST)) throw new IllegalStateException("rear window");
+      var lamp = floor.offset(2 * side, 4, 3);
+      if (!l.getBlockState(lamp).is(Blocks.LANTERN) || !l.getBlockState(lamp).canSurvive(l, lamp))
+        throw new IllegalStateException("garland lamp");
+      var wax = floor.offset(side, 3, 4);
+      if (!l.getBlockState(wax).getValue(LIT) || !l.getBlockState(wax).canSurvive(l, wax))
+        throw new IllegalStateException("mantel candles");
+    }
+    var grate = floor.offset(0, 1, 4);
+    var bars = l.getBlockState(grate);
+    if (!bars.is(Blocks.IRON_BARS) || !bars.getValue(EAST) || !bars.getValue(WEST))
+      throw new IllegalStateException("fireplace grate " + bars);
+    var window = floor.offset(4, 2, 0);
+    var missing = floor.offset(-2, 2, -3);
+    var loot = l.getBlockEntity(floor.offset(2, 1, 4));
+    l.setBlock(window, Blocks.GLASS_PANE.defaultBlockState(), 2);
+    l.setBlock(missing, Blocks.AIR.defaultBlockState(), 2);
+    l.setBlock(grate.west(), Blocks.AIR.defaultBlockState(), 2);
+    l.setBlock(grate.east(), Blocks.AIR.defaultBlockState(), 2);
+    l.setBlock(grate, Blocks.IRON_BARS.defaultBlockState(), 2);
+    Scenery.repairCabin(l, floor);
+    Scenery.repairCabin(l, floor);
+    if (!l.getBlockState(window).getValue(NORTH) || !l.getBlockState(window).getValue(SOUTH)
+        || !l.getBlockState(missing).isAir() || l.getBlockState(grate) != bars
+        || l.getBlockEntity(floor.offset(2, 1, 4)) != loot)
+      throw new IllegalStateException("legacy cabin repair");
     // Test building all 3 real vanilla-block structures
     Scenery.buildCabin(l, base, 12345L);
     if (!l.getBlockState(base.offset(0, 8, 0)).is(net.minecraft.world.level.block.Blocks.SPRUCE_PLANKS))
