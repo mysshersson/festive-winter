@@ -1,0 +1,1 @@
+{"fabric:load_conditions":[{"condition":"festive_winter:gifts"}],"type":"minecraft:crafting_shapeless","ingredients":["minecraft:paper","minecraft:string","minecraft:green_dye"],"result":{"id":"festive_winter:green","count":2}}

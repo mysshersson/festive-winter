@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "festive_winter",
+  "name": "Festive Winter",
+  "version": "0.4.4",
+  "icon": "assets/festive_winter/icon.png",
+  "environment": "server",
+  "entrypoints": {
+    "main": [
+      "winter.Winter"
+    ]
+  },
+  "mixins": [
+    "winter.mixins.json"
+  ],
+  "depends": {
+    "minecraft": "26.4",
+    "java": ">=25",
+    "fabricloader": ">=0.20.1",
+    "fabric-api": "*",
+    "polymer-core": "*",
+    "polymer-blocks": "*",
+    "polymer-resource-pack": "*",
+    "polymer-virtual-entity": "*",
+    "sgui": "*"
+  }
+}

@@ -1,0 +1,1 @@
+{"fabric:load_conditions":[{"condition":"festive_winter:food"}],"type":"minecraft:crafting_shapeless","ingredients":["minecraft:milk_bucket","minecraft:cocoa_beans","minecraft:sugar"],"result":{"id":"festive_winter:cocoa","count":1}}

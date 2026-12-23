@@ -1,0 +1,1 @@
+{"fabric:load_conditions":[{"condition":"festive_winter:food"}],"type":"minecraft:crafting_shapeless","ingredients":["minecraft:wheat","minecraft:sugar","minecraft:brown_mushroom"],"result":{"id":"festive_winter:gingerbread","count":1}}

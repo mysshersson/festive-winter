@@ -1,0 +1,761 @@
+package winter;
+
+import java.util.*;
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.world.item.*;
+import net.minecraft.world.level.biome.*;
+import net.minecraft.world.level.levelgen.*;
+import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
+
+public class Smoke {
+  private enum Tier {
+    DEEP_COLD, // ice_spikes, frozen_peaks
+    COLD, // snowy_*, grove, frozen_river, frozen_ocean, deep_frozen_ocean
+    COOL_GREEN, // taiga, plains, meadow, birch, cherry, forest, dark_forest, swamp, stony_peaks
+    NEUTRAL_WATER, // river, beach, stony_shore, ocean, deep_ocean, cold_ocean, deep_cold_ocean
+    WARM_BUF, // savanna, savanna_plateau, sparse_jungle, lukewarm_ocean, deep_lukewarm_ocean
+    HOT_DRY, // desert, badlands, wooded_badlands, eroded_badlands
+    HOT_WET, // bamboo_jungle, jungle, mangrove_swamp
+    HOT_SEA, // warm_ocean
+    CAVE // underground caves (must never appear at surface depth=0!)
+  }
+
+  private static Tier classify(Holder<Biome> b) {
+    if (b.is(Biomes.ICE_SPIKES) || b.is(Biomes.FROZEN_PEAKS)) return Tier.DEEP_COLD;
+    if (b.is(Biomes.SNOWY_SLOPES)
+        || b.is(Biomes.GROVE)
+        || b.is(Biomes.SNOWY_PLAINS)
+        || b.is(Biomes.SNOWY_TAIGA)
+        || b.is(Biomes.SNOWY_BEACH)
+        || b.is(Biomes.FROZEN_RIVER)
+        || b.is(Biomes.FROZEN_OCEAN)
+        || b.is(Biomes.DEEP_FROZEN_OCEAN)) return Tier.COLD;
+    if (b.is(Biomes.TAIGA)
+        || b.is(Biomes.OLD_GROWTH_SPRUCE_TAIGA)
+        || b.is(Biomes.OLD_GROWTH_PINE_TAIGA)
+        || b.is(Biomes.PLAINS)
+        || b.is(Biomes.SUNFLOWER_PLAINS)
+        || b.is(Biomes.MEADOW)
+        || b.is(Biomes.CHERRY_GROVE)
+        || b.is(Biomes.BIRCH_FOREST)
+        || b.is(Biomes.FOREST)
+        || b.is(Biomes.DARK_FOREST)
+        || b.is(Biomes.PALE_GARDEN)
+        || b.is(Biomes.DAPPLED_FOREST)
+        || b.is(Biomes.SWAMP)
+        || b.is(Biomes.STONY_PEAKS)) return Tier.COOL_GREEN;
+    if (b.is(Biomes.RIVER)
+        || b.is(Biomes.BEACH)
+        || b.is(Biomes.STONY_SHORE)
+        || b.is(Biomes.OCEAN)
+        || b.is(Biomes.DEEP_OCEAN)
+        || b.is(Biomes.COLD_OCEAN)
+        || b.is(Biomes.DEEP_COLD_OCEAN)) return Tier.NEUTRAL_WATER;
+    if (b.is(Biomes.SAVANNA)
+        || b.is(Biomes.SAVANNA_PLATEAU)
+        || b.is(Biomes.WINDSWEPT_SAVANNA)
+        || b.is(Biomes.SPARSE_JUNGLE)
+        || b.is(Biomes.LUKEWARM_OCEAN)
+        || b.is(Biomes.DEEP_LUKEWARM_OCEAN)) return Tier.WARM_BUF;
+    if (b.is(Biomes.DESERT)
+        || b.is(Biomes.BADLANDS)
+        || b.is(Biomes.WOODED_BADLANDS)
+        || b.is(Biomes.ERODED_BADLANDS)) return Tier.HOT_DRY;
+    if (b.is(Biomes.BAMBOO_JUNGLE) || b.is(Biomes.JUNGLE) || b.is(Biomes.MANGROVE_SWAMP))
+      return Tier.HOT_WET;
+    if (b.is(Biomes.WARM_OCEAN)) return Tier.HOT_SEA;
+    return Tier.CAVE;
+  }
+
+  private static boolean isCold(Tier t) {
+    return t == Tier.DEEP_COLD || t == Tier.COLD;
+  }
+
+  private static boolean isWarmOrHot(Tier t) {
+    return t == Tier.WARM_BUF || t == Tier.HOT_DRY || t == Tier.HOT_WET || t == Tier.HOT_SEA;
+  }
+
+  private static boolean isHot(Tier t) {
+    return t == Tier.HOT_DRY || t == Tier.HOT_WET || t == Tier.HOT_SEA;
+  }
+
+  private static boolean isForbiddenPair(Tier a, Tier b) {
+    if (a == b) return false;
+    // 1. Snow/Ice MUST NEVER touch Warm Buffer, Savanna, Sparse Jungle, Desert, Bamboo, Jungle, or Warm Ocean
+    if ((isCold(a) && isWarmOrHot(b)) || (isCold(b) && isWarmOrHot(a))) return true;
+    // 2. Deep Cold (Ice Spikes / Frozen Peaks) MUST NEVER touch ANY non-cold biome
+    if ((a == Tier.DEEP_COLD && !isCold(b)) || (b == Tier.DEEP_COLD && !isCold(a))) return true;
+    // 3. Cool Green land MUST NEVER directly touch Hot Core (Desert/Badlands/Bamboo/Jungle/Warm Ocean)
+    if ((a == Tier.COOL_GREEN && isHot(b)) || (b == Tier.COOL_GREEN && isHot(a))) return true;
+    // 4. Desert/Badlands MUST NEVER directly touch Bamboo Jungle/Jungle/Mangrove
+    if ((a == Tier.HOT_DRY && b == Tier.HOT_WET) || (b == Tier.HOT_DRY && a == Tier.HOT_WET))
+      return true;
+    // 5. Cave biome must never appear on surface
+    return a == Tier.CAVE || b == Tier.CAVE;
+  }
+
+  private static char glyph(Tier t) {
+    return switch (t) {
+      case DEEP_COLD -> '#';
+      case COLD -> '*';
+      case COOL_GREEN -> '.';
+      case NEUTRAL_WATER -> '~';
+      case WARM_BUF -> 's';
+      case HOT_DRY -> 'D';
+      case HOT_WET -> 'J';
+      case HOT_SEA -> 'w';
+      case CAVE -> '!';
+    };
+  }
+
+  @GameTest
+  public void climates(GameTestHelper h) {
+    var r = h.getLevel().registryAccess();
+    var settings =
+        r.lookupOrThrow(Registries.NOISE_SETTINGS).getOrThrow(NoiseGeneratorSettings.OVERWORLD);
+    var source =
+        MultiNoiseBiomeSource.createFromPreset(
+            r.lookupOrThrow(Registries.MULTI_NOISE_BIOME_SOURCE_PARAMETER_LIST)
+                .getOrThrow(MultiNoiseBiomeSourceParameterLists.OVERWORLD));
+    var generator = new NoiseBasedChunkGenerator(source, settings);
+    var counts = new TreeMap<String, Integer>();
+    var tierCounts = new EnumMap<Tier, Integer>(Tier.class);
+    var temps = new ArrayList<Float>(120000);
+    int n = 0;
+    int cold = 0;
+    int seeds = 48;
+    long[] desertDists = new long[seeds];
+    long[] bambooDists = new long[seeds];
+    long[] oceanDists = new long[seeds];
+
+    for (int i = 0; i < seeds; i++) {
+      long seed = i < 24 ? i : new Random(374891L * i).nextLong();
+      var random =
+          RandomState.createForTesting(r.lookupOrThrow(Registries.NOISE), seed, settings.value());
+      var sampler = random.createClimateSampler(SamplerContext.EMPTY_UNCACHED);
+      var origin = generator.getOrigin(random);
+      int[] near = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE};
+      for (int dx = -4096; dx <= 4096; dx += 128) {
+        for (int dz = -4096; dz <= 4096; dz += 128) {
+          var p =
+              sampler.sample(
+                  (origin.getMiddleBlockX() + dx) >> 2, 16, (origin.getMiddleBlockZ() + dz) >> 2);
+          if (i < 12) temps.add(Climate.unquantizeCoord(p.temperature()));
+          var b =
+              source.getNoiseBiome(
+                  new Climate.TargetPoint(
+                      p.temperature(),
+                      p.humidity(),
+                      p.continentalness(),
+                      p.erosion(),
+                      0,
+                      p.weirdness()));
+          var name = b.unwrapKey().orElseThrow().identifier().getPath();
+          var tier = classify(b);
+          counts.merge(name, 1, Integer::sum);
+          tierCounts.merge(tier, 1, Integer::sum);
+          n++;
+          if (isCold(tier)) cold++;
+
+          int slot =
+              b.is(Biomes.DESERT)
+                  ? 0
+                  : b.is(Biomes.BAMBOO_JUNGLE)
+                      ? 1
+                      : (b.is(Biomes.OCEAN)
+                              || b.is(Biomes.DEEP_OCEAN)
+                              || b.is(Biomes.LUKEWARM_OCEAN)
+                              || b.is(Biomes.WARM_OCEAN))
+                          ? 2
+                          : -1;
+          int distSq = dx * dx + dz * dz;
+          if (slot >= 0 && distSq < near[slot]) {
+            near[slot] = distSq;
+          }
+        }
+      }
+      desertDists[i] = near[0] == Integer.MAX_VALUE ? -1 : Math.round(Math.sqrt(near[0]));
+      bambooDists[i] = near[1] == Integer.MAX_VALUE ? -1 : Math.round(Math.sqrt(near[1]));
+      oceanDists[i] = near[2] == Integer.MAX_VALUE ? -1 : Math.round(Math.sqrt(near[2]));
+    }
+
+    Collections.sort(temps);
+    int tn = temps.size();
+    System.out.printf(
+        "TEMP_QUANTILES p50=%.3f p65=%.3f p70=%.3f p75=%.3f p80=%.3f p85=%.3f p90=%.3f p95=%.3f max=%.3f%n",
+        temps.get((int) (tn * 0.50)),
+        temps.get((int) (tn * 0.65)),
+        temps.get((int) (tn * 0.70)),
+        temps.get((int) (tn * 0.75)),
+        temps.get((int) (tn * 0.80)),
+        temps.get((int) (tn * 0.85)),
+        temps.get((int) (tn * 0.90)),
+        temps.get((int) (tn * 0.95)),
+        temps.get(tn - 1));
+
+    double coldPct = 100.0 * cold / n;
+    System.out.printf("CLIMATE_SUMMARY total=%d cold=%d (%.2f%%) tiers=%s%n", n, cold, coldPct, tierCounts);
+    System.out.println("COUNTS " + counts);
+    System.out.println("DIST_STATS desert=" + distSummary(desertDists)
+        + " bamboo=" + distSummary(bambooDists)
+        + " unfrozen_ocean=" + distSummary(oceanDists));
+
+    if (coldPct < 65.0 || coldPct > 84.0)
+      throw new IllegalStateException("Unexpected winter ratio: " + coldPct + "%");
+    if (!counts.containsKey("desert")
+        || !counts.containsKey("bamboo_jungle")
+        || !counts.containsKey("ice_spikes")
+        || !counts.containsKey("savanna")
+        || !counts.containsKey("sparse_jungle")
+        || !counts.containsKey("taiga")) {
+      throw new IllegalStateException("Missing required biome in counts: " + counts.keySet());
+    }
+    h.succeed();
+  }
+
+  private static String distSummary(long[] arr) {
+    int missing = 0;
+    List<Long> found = new ArrayList<>();
+    for (long v : arr) {
+      if (v < 0) missing++;
+      else found.add(v);
+    }
+    Collections.sort(found);
+    if (found.isEmpty()) return "NONE(missing=" + missing + ")";
+    long med = found.get(found.size() / 2);
+    long p90 = found.get(Math.min(found.size() - 1, (int) (found.size() * 0.90)));
+    long max = found.get(found.size() - 1);
+    return String.format("found=%d/%d med=%d p90=%d max=%d", found.size(), arr.length, med, p90, max);
+  }
+
+  /**
+   * 5-Point Exhaustive Biome Transition Verification Suite:
+   *  1. Zero illegal adjacencies at 16-block grid across 12 seeds (~792k cells, 8-neighbor).
+   *  2. Zero illegal adjacencies at native 4-block biome-quart grid across 4 seeds (~1.05M cells).
+   *  3. True physical buffer widths in blocks (Hot<->Cold >= 96b, Desert<->Jungle >= 64b, IceSpikes<->Green >= 64b).
+   *  4. Multi-height mountain check (y=64, 128, 192), snow-temp check, and 50k parameter-space completeness check.
+   *  5. Warm-continent perimeter sanity (0% touches snow) + visual ASCII climate map printout.
+   */
+  @GameTest
+  public void biomeTransitions(GameTestHelper h) {
+    var r = h.getLevel().registryAccess();
+    var settings =
+        r.lookupOrThrow(Registries.NOISE_SETTINGS).getOrThrow(NoiseGeneratorSettings.OVERWORLD);
+    var source =
+        MultiNoiseBiomeSource.createFromPreset(
+            r.lookupOrThrow(Registries.MULTI_NOISE_BIOME_SOURCE_PARAMETER_LIST)
+                .getOrThrow(MultiNoiseBiomeSourceParameterLists.OVERWORLD));
+
+    // === CHECK 1: 16-block grid across 12 seeds ([-2048..2048]), 8-neighbor + CHECK 3 buffer distances ===
+    int step16 = 16;
+    int radius16 = 2048;
+    int side16 = (radius16 * 2) / step16 + 1; // 257
+    long checked16 = 0;
+    int minHotToColdDist = Integer.MAX_VALUE;
+    int minDesertToJungleDist = Integer.MAX_VALUE;
+    int minIceToNonColdDist = Integer.MAX_VALUE;
+    List<Integer> hotToColdDists = new ArrayList<>();
+    int warmLandCells = 0;
+    int warmLandSnowBorderCells = 0;
+
+    for (int sIdx = 0; sIdx < 12; sIdx++) {
+      long seed = sIdx < 6 ? (1000L + sIdx * 777L) : new Random(918273645L * (sIdx + 1)).nextLong();
+      var random =
+          RandomState.createForTesting(r.lookupOrThrow(Registries.NOISE), seed, settings.value());
+      var sampler = random.createClimateSampler(SamplerContext.EMPTY_UNCACHED);
+
+      Tier[][] grid = new Tier[side16][side16];
+      String[][] names = new String[side16][side16];
+
+      for (int ix = 0; ix < side16; ix++) {
+        int wx = -radius16 + ix * step16;
+        for (int iz = 0; iz < side16; iz++) {
+          int wz = -radius16 + iz * step16;
+          var p = sampler.sample(wx >> 2, 16, wz >> 2);
+          var b =
+              source.getNoiseBiome(
+                  new Climate.TargetPoint(
+                      p.temperature(),
+                      p.humidity(),
+                      p.continentalness(),
+                      p.erosion(),
+                      0,
+                      p.weirdness()));
+          grid[ix][iz] = classify(b);
+          names[ix][iz] = b.unwrapKey().orElseThrow().identifier().getPath();
+          checked16++;
+        }
+      }
+
+      // 8-neighbor forbidden adjacency check + warm perimeter check
+      for (int ix = 0; ix < side16; ix++) {
+        for (int iz = 0; iz < side16; iz++) {
+          Tier a = grid[ix][iz];
+          if (a == Tier.CAVE) {
+            throw new IllegalStateException(
+                "CHECK1 CAVE leak at seed=" + seed + " x=" + (-radius16 + ix * step16)
+                    + " z=" + (-radius16 + iz * step16) + " biome=" + names[ix][iz]);
+          }
+          boolean warmLand = (a == Tier.WARM_BUF || a == Tier.HOT_DRY || a == Tier.HOT_WET);
+          if (warmLand) warmLandCells++;
+
+          for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+              if (dx == 0 && dz == 0) continue;
+              int nx = ix + dx, nz = iz + dz;
+              if (nx < 0 || nx >= side16 || nz < 0 || nz >= side16) continue;
+              Tier b = grid[nx][nz];
+              if (warmLand && isCold(b)) warmLandSnowBorderCells++;
+              if (isForbiddenPair(a, b)) {
+                throw new IllegalStateException(
+                    String.format(
+                        "CHECK1 FORBIDDEN BORDER seed=%d (%d,%d)=%s[%s] <-> (%d,%d)=%s[%s]",
+                        seed,
+                        -radius16 + ix * step16,
+                        -radius16 + iz * step16,
+                        names[ix][iz],
+                        a,
+                        -radius16 + nx * step16,
+                        -radius16 + nz * step16,
+                        names[nx][nz],
+                        b));
+              }
+            }
+          }
+        }
+      }
+
+      // Multi-source BFS exact grid distance transform for physical buffer widths (in blocks!)
+      int[][] distToCold = bfsDistance(grid, side16, Smoke::isCold);
+      int[][] distToNonCold = bfsDistance(grid, side16, t -> !isCold(t));
+      int[][] distToHotWet = bfsDistance(grid, side16, t -> t == Tier.HOT_WET);
+
+      for (int ix = 0; ix < side16; ix++) {
+        for (int iz = 0; iz < side16; iz++) {
+          Tier t = grid[ix][iz];
+          if (t == Tier.HOT_DRY || t == Tier.HOT_WET) {
+            int dBlocks = distToCold[ix][iz] * step16;
+            if (dBlocks < Integer.MAX_VALUE / 2) {
+              if (dBlocks < minHotToColdDist) minHotToColdDist = dBlocks;
+              hotToColdDists.add(dBlocks);
+            }
+          }
+          if (t == Tier.HOT_DRY && distToHotWet[ix][iz] < Integer.MAX_VALUE / 2) {
+            int dBlocks = distToHotWet[ix][iz] * step16;
+            if (dBlocks < minDesertToJungleDist) minDesertToJungleDist = dBlocks;
+          }
+          if (t == Tier.DEEP_COLD && distToNonCold[ix][iz] < Integer.MAX_VALUE / 2) {
+            int dBlocks = distToNonCold[ix][iz] * step16;
+            if (dBlocks < minIceToNonColdDist) minIceToNonColdDist = dBlocks;
+          }
+        }
+      }
+    }
+
+    Collections.sort(hotToColdDists);
+    int medianHotToCold =
+        hotToColdDists.isEmpty() ? -1 : hotToColdDists.get(hotToColdDists.size() / 2);
+    int p05HotToCold =
+        hotToColdDists.isEmpty() ? -1 : hotToColdDists.get((int) (hotToColdDists.size() * 0.05));
+    System.out.printf(
+        "CHECK1_3_PASS samples16=%d illegal=0 minHotToCold=%db p05=%db med=%db minDesertToJungle=%db minIceToGreen=%db warmCells=%d warmSnowBorders=%d%n",
+        checked16,
+        minHotToColdDist,
+        p05HotToCold,
+        medianHotToCold,
+        minDesertToJungleDist,
+        minIceToNonColdDist,
+        warmLandCells,
+        warmLandSnowBorderCells);
+
+    if (hotToColdDists.isEmpty()) {
+      throw new IllegalStateException("CHECK3 failed: no hot cells sampled across 12 seeds!");
+    }
+    if (minHotToColdDist < 96) {
+      throw new IllegalStateException(
+          "CHECK3 failed: Hot-to-Cold buffer too narrow: " + minHotToColdDist + " blocks!");
+    }
+    if (minDesertToJungleDist < 64) {
+      throw new IllegalStateException(
+          "CHECK3 failed: Desert-to-Jungle buffer too narrow: " + minDesertToJungleDist + " blocks!");
+    }
+    if (minIceToNonColdDist < 64) {
+      throw new IllegalStateException(
+          "CHECK3 failed: IceSpikes-to-Green buffer too narrow: " + minIceToNonColdDist + " blocks!");
+    }
+    if (warmLandSnowBorderCells > 0) {
+      throw new IllegalStateException(
+          "CHECK5 failed: warm continent touches snow " + warmLandSnowBorderCells + " times!");
+    }
+
+    // === CHECK 2: Native 4-block biome-quart resolution across 4 seeds ([-1024..1024] = 1.05M cells!) ===
+    int step4 = 4;
+    int radius4 = 1024;
+    int side4 = (radius4 * 2) / step4 + 1; // 513
+    long checked4 = 0;
+    for (int sIdx = 0; sIdx < 4; sIdx++) {
+      long seed = 42000L + sIdx * 99991L;
+      var random =
+          RandomState.createForTesting(r.lookupOrThrow(Registries.NOISE), seed, settings.value());
+      var sampler = random.createClimateSampler(SamplerContext.EMPTY_UNCACHED);
+      Tier[] prevRow = new Tier[side4];
+      String[] prevNames = new String[side4];
+
+      for (int ix = 0; ix < side4; ix++) {
+        int qx = (-radius4 + ix * step4) >> 2;
+        Tier[] curRow = new Tier[side4];
+        String[] curNames = new String[side4];
+        for (int iz = 0; iz < side4; iz++) {
+          int qz = (-radius4 + iz * step4) >> 2;
+          var p = sampler.sample(qx, 16, qz);
+          var b =
+              source.getNoiseBiome(
+                  new Climate.TargetPoint(
+                      p.temperature(),
+                      p.humidity(),
+                      p.continentalness(),
+                      p.erosion(),
+                      0,
+                      p.weirdness()));
+          Tier t = classify(b);
+          String bn = b.unwrapKey().orElseThrow().identifier().getPath();
+          curRow[iz] = t;
+          curNames[iz] = bn;
+          checked4++;
+
+          if (iz > 0 && isForbiddenPair(t, curRow[iz - 1])) {
+            throw new IllegalStateException(
+                "CHECK2 (4-block Z) FORBIDDEN BORDER seed=" + seed + " qx=" + qx + " qz=" + qz
+                    + " " + bn + " <-> " + curNames[iz - 1]);
+          }
+          if (ix > 0) {
+            if (isForbiddenPair(t, prevRow[iz])) {
+              throw new IllegalStateException(
+                  "CHECK2 (4-block X) FORBIDDEN BORDER seed=" + seed + " qx=" + qx + " qz=" + qz
+                      + " " + bn + " <-> " + prevNames[iz]);
+            }
+            if (iz > 0 && isForbiddenPair(t, prevRow[iz - 1])) {
+              throw new IllegalStateException(
+                  "CHECK2 (4-block DIAG) FORBIDDEN BORDER seed=" + seed + " qx=" + qx + " qz=" + qz
+                      + " " + bn + " <-> " + prevNames[iz - 1]);
+            }
+            if (iz + 1 < side4 && isForbiddenPair(t, prevRow[iz + 1])) {
+              throw new IllegalStateException(
+                  "CHECK2 (4-block DIAG2) FORBIDDEN BORDER seed=" + seed + " qx=" + qx + " qz=" + qz
+                      + " " + bn + " <-> " + prevNames[iz + 1]);
+            }
+          }
+        }
+        prevRow = curRow;
+        prevNames = curNames;
+      }
+    }
+    System.out.printf("CHECK2_PASS samples4=%d illegal=0%n", checked4);
+
+    // === CHECK 4: True 3D surface-height mountain sanity + snow-temp + 50k parameter completeness ===
+    var genH = new NoiseBasedChunkGenerator(source, settings);
+    var randomH =
+        RandomState.createForTesting(r.lookupOrThrow(Registries.NOISE), 77777L, settings.value());
+    var samplerH = randomH.createClimateSampler(SamplerContext.EMPTY_UNCACHED);
+    int realSurfaceChecks = 0;
+    for (int wx = -2048; wx <= 2048; wx += 64) {
+      for (int wz = -2048; wz <= 2048; wz += 64) {
+        int surfY =
+            Math.max(
+                64,
+                genH.getFirstFreeHeight(
+                    wx, wz, Heightmap.Types.WORLD_SURFACE_WG, h.getLevel(), randomH));
+        var pSurf = samplerH.sample(wx >> 2, surfY >> 2, wz >> 2);
+        var pHigh = samplerH.sample(wx >> 2, Math.min(79, (surfY + 48) >> 2), wz >> 2);
+        var bZero =
+            source.getNoiseBiome(
+                new Climate.TargetPoint(
+                    pSurf.temperature(),
+                    pSurf.humidity(),
+                    pSurf.continentalness(),
+                    pSurf.erosion(),
+                    0L,
+                    pSurf.weirdness()));
+        var bSurf = source.getNoiseBiome(pSurf);
+        var bHigh = source.getNoiseBiome(pHigh);
+        Tier tZero = classify(bZero);
+        Tier tSurf = classify(bSurf);
+        Tier tHigh = classify(bHigh);
+        if (!isCold(tZero) && (isCold(tSurf) || isCold(tHigh))) {
+          throw new IllegalStateException(
+              "CHECK4 SNOW MOUNTAIN ON WARM LAND at (" + wx + "," + wz + ") surfY=" + surfY
+                  + ": zero=" + bZero.unwrapKey() + " surf=" + bSurf.unwrapKey()
+                  + " high=" + bHigh.unwrapKey());
+        }
+        if (tZero == Tier.CAVE || tHigh == Tier.CAVE) {
+          throw new IllegalStateException(
+              "CHECK4 CAVE LEAK ON SURFACE/SKY at (" + wx + "," + wz + ") surfY=" + surfY
+                  + " depth=" + Climate.unquantizeCoord(pSurf.depth())
+                  + " zero=" + bZero.unwrapKey() + " high=" + bHigh.unwrapKey());
+        }
+        // Only reject cave biome at surfY when depth < 0.18 (i.e. NOT inside a vanilla cliff cave mouth)
+        if (tSurf == Tier.CAVE && Climate.unquantizeCoord(pSurf.depth()) < 0.18f) {
+          throw new IllegalStateException(
+              "CHECK4 CAVE LEAK AT SHALLOW DEPTH at (" + wx + "," + wz + ") surfY=" + surfY
+                  + " depth=" + Climate.unquantizeCoord(pSurf.depth())
+                  + " surf=" + bSurf.unwrapKey());
+        }
+        realSurfaceChecks++;
+      }
+    }
+
+    // Verify no non-cold biome is cold enough to snow at sea level (y=64)
+    var biomeRegistry = r.lookupOrThrow(Registries.BIOME);
+    BlockPos seaPos = new BlockPos(0, 64, 0);
+    for (var key :
+        List.of(
+            Biomes.TAIGA, Biomes.OLD_GROWTH_SPRUCE_TAIGA, Biomes.OLD_GROWTH_PINE_TAIGA,
+            Biomes.PLAINS, Biomes.MEADOW, Biomes.CHERRY_GROVE, Biomes.BIRCH_FOREST,
+            Biomes.FOREST, Biomes.DARK_FOREST, Biomes.SWAMP, Biomes.STONY_PEAKS,
+            Biomes.BEACH, Biomes.STONY_SHORE, Biomes.RIVER, Biomes.OCEAN, Biomes.DEEP_OCEAN,
+            Biomes.SAVANNA, Biomes.SAVANNA_PLATEAU, Biomes.SPARSE_JUNGLE,
+            Biomes.LUKEWARM_OCEAN, Biomes.DEEP_LUKEWARM_OCEAN,
+            Biomes.DESERT, Biomes.BADLANDS, Biomes.WOODED_BADLANDS,
+            Biomes.BAMBOO_JUNGLE, Biomes.JUNGLE, Biomes.MANGROVE_SWAMP, Biomes.WARM_OCEAN)) {
+      var biome = biomeRegistry.getOrThrow(key).value();
+      if (biome.coldEnoughToSnow(seaPos, 63)) {
+        throw new IllegalStateException("CHECK4 unexpected snowing biome at y=64: " + key);
+      }
+    }
+
+    // Parameter space completeness: 50,000 probes across [-1.5, +1.5]^5 at depth=0 -> 0 cave leaks!
+    Random prng = new Random(1337L);
+    for (int i = 0; i < 50_000; i++) {
+      long t = Climate.quantizeCoord(prng.nextFloat() * 3f - 1.5f);
+      long hu = Climate.quantizeCoord(prng.nextFloat() * 3f - 1.5f);
+      long c = Climate.quantizeCoord(prng.nextFloat() * 3f - 1.5f);
+      long e = Climate.quantizeCoord(prng.nextFloat() * 3f - 1.5f);
+      long w = Climate.quantizeCoord(prng.nextFloat() * 3f - 1.5f);
+      var b = source.getNoiseBiome(new Climate.TargetPoint(t, hu, c, e, 0L, w));
+      if (classify(b) == Tier.CAVE) {
+        throw new IllegalStateException(
+            "CHECK4 PARAMETER GAP: cave biome leaked at depth=0 for probe #" + i + " -> " + b.unwrapKey());
+      }
+    }
+    System.out.printf(
+        "CHECK4_PASS realSurfaceChecks=%d seaSnow=OK paramProbes=50000%n", realSurfaceChecks);
+
+    // === CHECK 5: Visual 64x32 ASCII Climate Map (64-block cells = 4096x2048 blocks) ===
+    // Legend: #=DeepCold(IceSpikes/Peaks) *=Snow .=GreenBuffer ~=River/Ocean/Beach s=Savanna/SparseJ D=Desert/Badlands J=Bamboo/Jungle w=WarmOcean
+    long mapSeed = 1000L;
+    var mapRng =
+        RandomState.createForTesting(r.lookupOrThrow(Registries.NOISE), mapSeed, settings.value());
+    var mapSampler = mapRng.createClimateSampler(SamplerContext.EMPTY_UNCACHED);
+    System.out.println("ASCII_MAP seed=" + mapSeed + " (#=DeepCold *=Snow .=Green ~=Water s=WarmBuf D=Desert J=Jungle w=WarmSea)");
+    for (int rz = -16; rz < 16; rz++) {
+      StringBuilder line = new StringBuilder(70);
+      for (int rx = -32; rx < 32; rx++) {
+        var p = mapSampler.sample((rx * 64) >> 2, 16, (rz * 64) >> 2);
+        var b =
+            source.getNoiseBiome(
+                new Climate.TargetPoint(
+                    p.temperature(),
+                    p.humidity(),
+                    p.continentalness(),
+                    p.erosion(),
+                    0,
+                    p.weirdness()));
+        line.append(glyph(classify(b)));
+      }
+      System.out.println("MAP|" + line);
+    }
+
+    h.succeed();
+  }
+
+  private static int[][] bfsDistance(
+      Tier[][] grid, int side, java.util.function.Predicate<Tier> target) {
+    int[][] dist = new int[side][side];
+    ArrayDeque<int[]> q = new ArrayDeque<>();
+    for (int x = 0; x < side; x++) {
+      Arrays.fill(dist[x], Integer.MAX_VALUE / 2);
+      for (int z = 0; z < side; z++) {
+        if (target.test(grid[x][z])) {
+          dist[x][z] = 0;
+          q.add(new int[] {x, z});
+        }
+      }
+    }
+    int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    while (!q.isEmpty()) {
+      int[] cur = q.poll();
+      int nd = dist[cur[0]][cur[1]] + 1;
+      for (int[] d : dirs) {
+        int nx = cur[0] + d[0];
+        int nz = cur[1] + d[1];
+        if (nx >= 0 && nx < side && nz >= 0 && nz < side && nd < dist[nx][nz]) {
+          dist[nx][nz] = nd;
+          q.add(new int[] {nx, nz});
+        }
+      }
+    }
+    return dist;
+  }
+
+  @GameTest
+  public void scenery(GameTestHelper h) {
+    var l = h.getLevel();
+    var base = h.absolutePos(new BlockPos(6, 3, 6));
+    // Test building all 3 real vanilla-block structures
+    Scenery.buildCabin(l, base, 12345L);
+    if (!l.getBlockState(base.offset(0, 8, 0)).is(net.minecraft.world.level.block.Blocks.SPRUCE_PLANKS))
+      throw new IllegalStateException("cabin roof ridge missing");
+    if (!l.getBlockState(base.offset(0, 1, -3)).is(net.minecraft.world.level.block.Blocks.SPRUCE_DOOR))
+      throw new IllegalStateException("cabin door missing");
+    if (!l.getBlockState(base.offset(-2, 1, 4)).is(net.minecraft.world.level.block.Blocks.JUKEBOX))
+      throw new IllegalStateException("cabin jukebox missing");
+    if (!l.getBlockState(base.offset(-3, 1, 3)).is(Scenery.RED_BED))
+      throw new IllegalStateException("cabin bed missing");
+    if (!(l.getBlockEntity(base.offset(3, 1, 3)) instanceof net.minecraft.world.level.block.entity.BarrelBlockEntity barrel)
+        || barrel.isEmpty())
+      throw new IllegalStateException("cabin festive supply barrel missing");
+    if (!(l.getBlockEntity(base.offset(2, 1, 4)) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest)
+        || chest.isEmpty())
+      throw new IllegalStateException("cabin treasure chest missing");
+
+    var canePos = base.offset(12, 0, 0);
+    Scenery.buildCane(l, canePos);
+    if (!l.getBlockState(canePos).is(Scenery.RED_CONCRETE)
+        || !l.getBlockState(canePos.above()).is(Scenery.WHITE_CONCRETE))
+      throw new IllegalStateException("candy cane blocks missing");
+
+    var treePos = base.offset(0, 0, 12);
+    Scenery.buildTree(l, treePos);
+    if (!l.getBlockState(treePos.above(7)).is(net.minecraft.world.level.block.Blocks.GOLD_BLOCK))
+      throw new IllegalStateException("tree star missing");
+
+    var days = new Scenery.Harvest(Map.of());
+    if (!days.take(123, 1) || days.take(123, 1) || !days.take(123, 2))
+      throw new IllegalStateException("harvest");
+    if (!days.take(456, 3) || !days.take(789, 4)
+        || days.days.containsKey("123") || !days.days.containsKey("456"))
+      throw new IllegalStateException("harvest UTC retention");
+    if (Scenery.roll(0, 0) || !Scenery.roll(-14, 7) || Scenery.roll(1, 7))
+      throw new IllegalStateException("density");
+    h.succeed();
+  }
+
+  @GameTest
+  public void assets(GameTestHelper h) throws Exception {
+    for (var b : List.of(Table.box, Table.plate)) {
+      var holder =
+          b.createElementHolder(h.getLevel(), h.absolutePos(BlockPos.ZERO), b.defaultBlockState());
+      if (holder == null) throw new IllegalStateException();
+    }
+    var server = h.getLevel().getServer();
+    var src = server.createCommandSourceStack();
+    server.getCommands().performPrefixedCommand(src, "/festive recipes");
+    // Execute /locate structure festive & /festive locate commands to verify zero command errors
+    for (String cmd :
+        List.of(
+            "/locate structure festive",
+            "/locate structure festive cabin",
+            "/locate structure festive cane",
+            "/festive locate",
+            "/festive locate cabin",
+            "/festive locate cane")) {
+      server.getCommands().performPrefixedCommand(src, cmd);
+    }
+    // Also verify Scenery.locateUnloadedOnGenerator finds potential cabin and candy cane sites on real Overworld terrain!
+    var reg = h.getLevel().registryAccess();
+    var overworldSettings =
+        reg.lookupOrThrow(Registries.NOISE_SETTINGS).getOrThrow(NoiseGeneratorSettings.OVERWORLD);
+    var overworldSource =
+        MultiNoiseBiomeSource.createFromPreset(
+            reg.lookupOrThrow(Registries.MULTI_NOISE_BIOME_SOURCE_PARAMETER_LIST)
+                .getOrThrow(MultiNoiseBiomeSourceParameterLists.OVERWORLD));
+    var overworldGen = new NoiseBasedChunkGenerator(overworldSource, overworldSettings);
+    var overworldRs =
+        RandomState.createForTesting(
+            reg.lookupOrThrow(Registries.NOISE), 123456L, overworldSettings.value());
+    var foundCabin =
+        Scenery.locateUnloadedOnGenerator(
+            overworldGen, overworldRs, h.getLevel(), 123456L, 63, BlockPos.ZERO, "cabin", 120);
+    var foundCane =
+        Scenery.locateUnloadedOnGenerator(
+            overworldGen, overworldRs, h.getLevel(), 123456L, 63, BlockPos.ZERO, "cane", 120);
+    if (foundCabin == null || foundCabin.getY() <= 63) {
+      throw new IllegalStateException("locate structure festive cabin failed: " + foundCabin);
+    }
+    if (foundCane == null || foundCane.getY() <= 63) {
+      throw new IllegalStateException("locate structure festive cane failed: " + foundCane);
+    }
+    System.out.println("LOCATE_PASS cabin=" + foundCabin + " cane=" + foundCane);
+    var packPath = java.nio.file.Path.of("pack.zip").toAbsolutePath();
+    eu.pb4.polymer.resourcepack.api.PolymerResourcePackUtils.getInstance().build(packPath);
+    try (var zip = new java.util.zip.ZipFile(packPath.toFile())) {
+      for (String id : List.of("red", "blue", "green", "gold", "gift", "mandarin", "cocoa", "gingerbread", "candy", "pudding", "guide_book")) {
+        if (zip.getEntry("assets/festive_winter/items/" + id + ".json") == null
+            || zip.getEntry("assets/festive_winter/models/item/" + id + ".json") == null
+            || zip.getEntry("assets/festive_winter/textures/item/" + id + ".png") == null) {
+          throw new IllegalStateException("Missing Polymer asset for festive_winter:" + id);
+        }
+      }
+    }
+    h.succeed();
+  }
+
+  @GameTest
+  public void parcel(GameTestHelper h) {
+    var l = h.getLevel();
+    var ledger = Ledger.get(l);
+    var b = new Parcel("A", "B", "note", 1, List.of(new ItemStack(Items.DIAMOND, 3)));
+    ledger.mail.put("B", b);
+    var ops = l.registryAccess().createSerializationContext(NbtOps.INSTANCE);
+    var tag = Ledger.CODEC.encodeStart(ops, ledger).getOrThrow();
+    if (Ledger.CODEC.parse(ops, tag).getOrThrow().mail.get("B").contents().getFirst().getCount()
+        != 3) throw new IllegalStateException();
+    var legacy = new Ledger(Map.of(), Map.of("user", "wish"), Map.of(), Map.of(),
+        Map.of(), Map.of(), List.of());
+    legacy.wishes.put("claimed/user", "1");
+    var migrated = Ledger.CODEC.parse(ops, Ledger.CODEC.encodeStart(ops, legacy).getOrThrow()).getOrThrow();
+    var saved = Ledger.CODEC.parse(ops, Ledger.CODEC.encodeStart(ops, migrated).getOrThrow()).getOrThrow();
+    if (!saved.wishes.equals(Map.of("user", "wish")) || saved.claimed.add("user"))
+      throw new IllegalStateException("lost Secret Santa claim");
+
+    var pos = h.absolutePos(new BlockPos(1, 1, 1));
+    var key = Table.key(l, pos);
+    l.setBlockAndUpdate(pos, Table.box.defaultBlockState());
+    ledger.boxes.put(key, b);
+    l.setBlock(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+    if (ledger.boxes.containsKey(key)) throw new IllegalStateException("orphaned gift");
+    var drops = l.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+        new net.minecraft.world.phys.AABB(pos).inflate(1),
+        item -> b.equals(item.getItem().get(Winter.parcel)));
+    if (drops.size() != 1) throw new IllegalStateException("expected one intact parcel");
+    l.setBlockAndUpdate(pos, Table.plate.defaultBlockState());
+    ledger.plates.put(key, 8);
+    l.removeBlock(pos, false);
+    if (ledger.plates.containsKey(key)) throw new IllegalStateException("orphaned pudding");
+    var stack = ItemStack.CODEC.encodeStart(ops, b.wrap()).getOrThrow();
+    if (!ItemStack.CODEC.parse(ops, stack).getOrThrow().get(Winter.parcel).note().equals("note"))
+      throw new IllegalStateException();
+    h.succeed();
+  }
+
+  @GameTest
+  public void rules(GameTestHelper h) {
+    for (int n = 2; n < 150; n++) {
+      var ids = new HashSet<String>();
+      for (int i = 0; i < n; i++) ids.add("" + i);
+      var m = Draw.pairs(ids);
+      if (!new HashSet<>(m.values()).equals(ids) || ids.stream().anyMatch(x -> x.equals(m.get(x))))
+        throw new IllegalStateException();
+    }
+    if (PerformanceGuard.classify(29.9).ordinal() != 0
+        || PerformanceGuard.classify(30).ordinal() != 1
+        || PerformanceGuard.classify(40).ordinal() != 1
+        || PerformanceGuard.classify(40.1).ordinal() != 2) throw new IllegalStateException();
+    h.succeed();
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    "minecraft:book",
+    "minecraft:spruce_sapling"
+  ],
+  "result": {
+    "id": "festive_winter:guide_book",
+    "count": 1
+  }
+}

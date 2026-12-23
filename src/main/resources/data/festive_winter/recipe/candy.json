@@ -1,0 +1,17 @@
+{
+  "fabric:load_conditions": [
+    {
+      "condition": "festive_winter:food"
+    }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    "minecraft:sugar",
+    "minecraft:sweet_berries",
+    "minecraft:red_dye"
+  ],
+  "result": {
+    "id": "festive_winter:candy",
+    "count": 2
+  }
+}
