@@ -249,7 +249,7 @@ final class FestiveBook {
             List.of(
                 styled("Крафт (верстак 3×3):", 0xFFD43B, false),
                 styled(" • Углы: Синий лёд (×4)", 0xFFFFFF, false),
-                styled(" • Крест: Око Эндера (×4) • Центр: Компас возврата", 0xFFFFFF, false),
+                styled(" • Крест: Око Эндера (×4) • Центр: Эхо-компас", 0xFFFFFF, false),
                 styled("✦ Удерживайте ПКМ (3,5с) — домой за 4 Ока Эндера", 0x8CE99A, false))));
 
     // Row 3: Wrapping Paper, Thor Horn, 3D Gifts, Secret Santa
@@ -297,7 +297,7 @@ final class FestiveBook {
             List.of(
                 styled("Добыча:", 0xFFD43B, false),
                 styled(" • Редкий трофей в сундуке ярла (лонгхаус викингов)", 0xFFFFFF, false),
-                styled("✦ Вмещает до 9 порций зелий/какао (+15% длительности)", 0x8CE99A, false))));
+                styled("✦ До 9 порций зелий, какао и напитков таверны (+15%)", 0x8CE99A, false))));
 
     int[] giftPreview = {0};
     Runnable setGiftSlot =

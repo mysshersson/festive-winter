@@ -1276,6 +1276,13 @@ public class Smoke {
           throw new AssertionError("Expected 3D present_" + color + " model, got " + client.get(DataComponents.ITEM_MODEL));
         }
       }
+      // Verify /festive give all gives all 16 custom items cleanly
+      int gave = Winter.giveAllItems(src, testPlayer);
+      if (gave != 16 || testPlayer.getInventory().countItem(Winter.items.get("thor_horn")) != 1
+          || testPlayer.getInventory().countItem(Winter.items.get("return_snowglobe")) != 1
+          || testPlayer.getInventory().countItem(Winter.items.get("gift")) != 4) {
+        throw new AssertionError("giveAllItems failed: gave=" + gave);
+      }
     } finally {
       h.getLevel().getServer().getPlayerList().remove(testPlayer);
     }

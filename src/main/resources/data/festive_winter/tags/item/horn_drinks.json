@@ -1,4 +1,12 @@
 {
   "replace": false,
-  "values": ["minecraft:potion", "minecraft:honey_bottle", "festive_winter:cocoa"]
+  "values": [
+    "minecraft:potion",
+    "minecraft:honey_bottle",
+    "festive_winter:cocoa",
+    {
+      "id": "tavernbrew:brew_drink",
+      "required": false
+    }
+  ]
 }

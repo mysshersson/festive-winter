@@ -90,7 +90,7 @@ public class Winter implements net.fabricmc.api.ModInitializer {
     boolean winter_generation = true;
     int max_snow_layers = 2;
     int cabin_one_in = 260, candy_one_in = 24;
-    int sleigh_one_in = 180, gingerbread_one_in = 64, viking_one_in = 96;
+    int sleigh_one_in = 180, gingerbread_one_in = 64, viking_one_in = 48;
     boolean village_decor = true;
     boolean announce_hanging_jackpot = true;
     long deadline = 1798761600L;
@@ -137,6 +137,50 @@ public class Winter implements net.fabricmc.api.ModInitializer {
 
   static void give(ServerPlayer p, ItemStack s) {
     if (!p.addItem(s)) Block.popResource(p.level(), p.blockPosition(), s);
+  }
+
+  static int giveAllItems(net.minecraft.commands.CommandSourceStack src, ServerPlayer target) {
+    List<ItemStack> kit = new ArrayList<>();
+    kit.add(FestiveBook.createBookStack());
+    for (String key :
+        List.of(
+            "cocoa",
+            "gingerbread",
+            "pudding",
+            "mandarin",
+            "candy",
+            "red",
+            "blue",
+            "green",
+            "gold",
+            "return_snowglobe",
+            "thor_horn")) {
+      Item item = items.get(key);
+      if (item != null) kit.add(new ItemStack(item));
+    }
+    // Give all 4 colored 3D gift boxes as real openable/placeable parcels
+    for (String color : HolidayLoot.WRAPS) {
+      kit.add(
+          new Parcel(
+                  "Санта",
+                  "",
+                  "С праздником!",
+                  0L,
+                  List.of(new ItemStack(items.get("gingerbread"), 2)),
+                  color)
+              .wrap());
+    }
+    for (ItemStack stack : kit) {
+      give(target, stack);
+    }
+    int total = kit.size();
+    src.sendSuccess(
+        () ->
+            Component.literal(
+                "❄ Выдано " + total + " кастомных предметов Festive Winter игроку "
+                    + target.getGameProfile().name()),
+        true);
+    return total;
   }
 
   static boolean admin(net.minecraft.commands.CommandSourceStack s) {
@@ -286,6 +330,48 @@ public class Winter implements net.fabricmc.api.ModInitializer {
                                         false);
                                 return 1;
                               }))
+                  .then(
+                      literal("give")
+                          .requires(
+                              hasPermission(
+                                  net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS))
+                          .then(
+                              literal("all")
+                                  .executes(
+                                      c ->
+                                          giveAllItems(
+                                              c.getSource(),
+                                              c.getSource().getPlayerOrException()))
+                                  .then(
+                                      argument(
+                                              "player",
+                                              net.minecraft.commands.arguments.EntityArgument
+                                                  .player())
+                                          .executes(
+                                              c ->
+                                                  giveAllItems(
+                                                      c.getSource(),
+                                                      net.minecraft.commands.arguments.EntityArgument
+                                                          .getPlayer(c, "player"))))))
+                  .then(
+                      literal("giveall")
+                          .requires(
+                              hasPermission(
+                                  net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS))
+                          .executes(
+                              c ->
+                                  giveAllItems(
+                                      c.getSource(), c.getSource().getPlayerOrException()))
+                          .then(
+                              argument(
+                                      "player",
+                                      net.minecraft.commands.arguments.EntityArgument.player())
+                                  .executes(
+                                      c ->
+                                          giveAllItems(
+                                              c.getSource(),
+                                              net.minecraft.commands.arguments.EntityArgument
+                                                  .getPlayer(c, "player")))))
                   .then(
                       literal("locate")
                           .requires(

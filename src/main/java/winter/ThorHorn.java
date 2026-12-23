@@ -79,8 +79,10 @@ final class ThorHorn extends SimplePolymerItem {
 
   private static boolean accepts(ItemStack stack){
     if(stack.isEmpty() || !stack.is(DRINKS))return false;
-    // Only bottled, non-alcoholic servings. Exclude throwable potions, other containers and horns.
-    if(!stack.is(Items.POTION)&&!stack.is(Items.HONEY_BOTTLE)&&!stack.is(items.get("cocoa")))return false;
+    // Allow any tagged bottled drink (including optional TavernBrew drinks); exclude horns and containers.
+    if(stack.is(items.get("thor_horn"))
+        || stack.has(DataComponents.CONTAINER)
+        || stack.has(DataComponents.BUNDLE_CONTENTS))return false;
     var c=stack.get(DataComponents.CONSUMABLE);
     return c!=null && c.animation()==ItemUseAnimation.DRINK;
   }

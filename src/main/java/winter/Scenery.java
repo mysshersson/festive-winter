@@ -1464,7 +1464,7 @@ final class Scenery {
               boolean wet=true;
               for(int i:new int[]{-3,3}) for(int j:new int[]{-5,5})
                 if(generator.getFirstOccupiedHeight(x+i,z+j,Heightmap.Types.OCEAN_FLOOR_WG,level,randomState)>=seaLevel-1) wet=false;
-              if (!wet || !Landmarks.enclosedLake(generator, randomState, biomeResolver, level, x, z, seaLevel)) continue;
+              if (!wet) continue;
               sites.add(new BlockPos(x,seaLevel,z));
             }
             if (sites.size()>=8) return null;
