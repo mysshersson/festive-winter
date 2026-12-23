@@ -105,7 +105,7 @@ final class Scenery {
       Ledger.get(level);
       Cabins.of(level);
       Landmarks.of(level);
-      Table.box.createElementHolder(level,BlockPos.ZERO,Table.box.wrapped("red"));
+      Table.plate.createElementHolder(level,BlockPos.ZERO,Table.plate.defaultBlockState());
       new HolidayLoot(level,new Random(0)).present(HolidayLoot.Pool.CABIN).wrap();
     });
     ServerTickEvents.END_SERVER_TICK.register(server -> Landmarks.discover(server.overworld()));
@@ -776,7 +776,7 @@ final class Scenery {
     BlockPos barrelPos = origin.offset(3, 1, 3);
     set(l, barrelPos, Blocks.BARREL.defaultBlockState());
     if (l.getBlockEntity(barrelPos) instanceof BarrelBlockEntity barrel) {
-      fillSupplyBarrel(barrel, rng);
+      Supplies.bind(barrel,"cabin",seed);
     }
 
     decorateCabin(l, origin);
@@ -912,28 +912,6 @@ final class Scenery {
     if (r < 2) return Blocks.CRACKED_STONE_BRICKS.defaultBlockState();
     if (r < 4) return Blocks.COBBLESTONE.defaultBlockState();
     return Blocks.STONE_BRICKS.defaultBlockState();
-  }
-
-  private static void fillSupplyBarrel(BarrelBlockEntity barrel, Random rng) {
-    List<ItemStack> loot = new ArrayList<>();
-    loot.add(new ItemStack(items.get("cocoa"), 1 + rng.nextInt(3)));
-    loot.add(new ItemStack(items.get("gingerbread"), 2 + rng.nextInt(4)));
-    loot.add(new ItemStack(items.get("mandarin"), 2 + rng.nextInt(4)));
-    String[] papers = {"red", "green", "blue", "gold"};
-    loot.add(new ItemStack(items.get(papers[rng.nextInt(papers.length)]), 2 + rng.nextInt(3)));
-    if (rng.nextBoolean()) {
-      loot.add(new ItemStack(items.get("candy"), 2 + rng.nextInt(3)));
-    }
-    if (rng.nextInt(3) == 0) {
-      loot.add(new ItemStack(items.get("pudding"), 1));
-    }
-    // Cozy vanilla pantry staples
-    loot.add(new ItemStack(Items.GOLDEN_CARROT, 3 + rng.nextInt(5)));
-    loot.add(new ItemStack(Items.PUMPKIN_PIE, 2 + rng.nextInt(3)));
-    if (rng.nextBoolean()) {
-      loot.add(new ItemStack(Items.HONEY_BOTTLE, 1 + rng.nextInt(2)));
-    }
-    scatterIntoContainer(barrel, loot, rng);
   }
 
   static List<ItemStack> cabinContents(ServerLevel level, Random rng) {

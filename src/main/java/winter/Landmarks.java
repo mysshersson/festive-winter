@@ -217,6 +217,7 @@ final class Landmarks extends SavedData {
     var l = spot.level;
     var c = l.getChunkAt(spot.pos);
     var b = new Details(l, spot.pos);
+    b.barrelPool=spot.kind;
     if (spot.kind.equals("viking") && !spot.coast && !lake(l, spot.pos)) return;
     if (c.getBlockEntities().keySet().stream()
         .anyMatch(p -> p.getY() >= spot.pos.getY() - (spot.coast ? 16 : 4) && p.getY() <= spot.pos.getY() + 12)) return;
@@ -228,6 +229,7 @@ final class Landmarks extends SavedData {
       default -> throw new IllegalArgumentException(spot.kind);
     }
     b.loot(spot.kind, new Random(spot.seed));
+    if(spot.kind.equals("viking")) Supplies.trophy(l,spot.pos,spot.seed);
     if (spot.kind.equals("sleigh")) {
       Gifts.santaBox(l, spot.pos.offset(-1, 4, 3), spot.seed,HolidayLoot.Pool.SLEIGH);
       Gifts.santaBox(l, spot.pos.offset(1, 4, 3), ~spot.seed,HolidayLoot.Pool.SLEIGH);
@@ -276,6 +278,7 @@ final class Landmarks extends SavedData {
     };
     final ServerLevel level;
     final BlockPos base;
+    String barrelPool;
 
     Builder(ServerLevel l, BlockPos p) {
       level = l;
@@ -287,7 +290,10 @@ final class Landmarks extends SavedData {
     }
 
     void put(int x, int y, int z, BlockState state) {
-      level.setBlock(base.offset(x, y, z), state, Block.UPDATE_CLIENTS);
+      var target=base.offset(x,y,z);
+      if(level.setBlock(target,state,Block.UPDATE_CLIENTS) && state.is(Blocks.BARREL)
+          && level.getBlockEntity(target) instanceof net.minecraft.world.level.block.entity.BarrelBlockEntity barrel)
+        Supplies.bind(barrel,barrelPool,level.getSeed());
     }
 
     void lamp(int x, int y, int z) {

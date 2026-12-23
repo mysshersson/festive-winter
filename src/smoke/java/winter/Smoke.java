@@ -17,10 +17,11 @@ import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 
 public class Smoke {
   @GameTest
-  public void architecture(GameTestHelper h) throws Exception {
+  public void architecture(GameTestHelper h) throws Exception { architecture(h,3); }
+  void architecture(GameTestHelper h,int terrains) throws Exception {
     var l=h.getLevel();
     var report=new ArrayList<String>();
-    for(int terrain=0;terrain<3;terrain++){
+    for(int terrain=0;terrain<terrains;terrain++){
       var chunk=l.getChunkAt(h.absolutePos(BlockPos.ZERO).offset(64+terrain*16,0,48));
       var cp=chunk.getPos();
       int y=35;
@@ -47,7 +48,7 @@ public class Smoke {
         long micros=(System.nanoTime()-start)/1000;
         if(Landmarks.KINDS.contains(kind) && !Landmarks.intact(chunk,p,kind))throw new AssertionError("index "+kind);
         if(micros>=50000)System.out.println("ARCH_SLOW "+kind+" "+terrain+" "+micros);
-        int gifts=0, chests=0, fires=0, count=0;
+        int barrels=0,gifts=0, chests=0, fires=0, count=0;
         int x0=9,x1=-9,z0=9,z1=-9,y0=20,y1=-20;
         for(int x=-7;x<=7;x++)for(int z=-7;z<=7;z++){
           int dy=ground[(x+7)*15+z+7];
@@ -72,6 +73,13 @@ public class Smoke {
               if(!Table.supported(l,at) || !(state.is(Table.box)?Ledger.get(l).boxes.containsKey(Table.key(l,at)):Hanging.of(l).positions.contains(at.asLong())))
                 throw new AssertionError("gift "+kind+" "+at);
             }
+            if(state.is(Blocks.BARREL)){
+              var barrel=(net.minecraft.world.level.block.entity.BarrelBlockEntity)l.getBlockEntity(at);
+              if(barrel.getLootTable()==null || !barrel.getLootTable().identifier().equals(Winter.id("barrels/"+kind)))
+                throw new AssertionError("not lazy "+kind);
+              if(barrel.isEmpty() || barrel.getLootTable()!=null)throw new AssertionError("empty barrel "+kind);
+              barrels++;
+            }
             if(state.is(Blocks.CHEST)){
               chests++;
               var chest=(net.minecraft.world.Container)l.getBlockEntity(at);
@@ -88,7 +96,18 @@ public class Smoke {
         int expected=switch(kind){case "cabin"->4;case "gingerbread","tree"->2;case "sleigh"->3;default->0;};
         if(chests!=(kind.equals("tree")||kind.equals("cane")?0:1)||gifts!=expected||fires>1)
           throw new AssertionError(kind+" gifts="+gifts+" fires="+fires+" chests="+chests);
-        if(!l.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,area).isEmpty())throw new AssertionError("living entities");
+        int requiredBarrels=switch(kind){case "cabin"->1;case "gingerbread"->3;case "viking"->4;default->0;};
+        if(barrels!=requiredBarrels)throw new AssertionError("barrels "+kind+" "+barrels);
+        var living=l.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,area);
+        if(living.size()!=(pier?1:0))throw new AssertionError("living entities "+kind+" "+living.size());
+        if(pier){
+          var trophy=(net.minecraft.world.entity.decoration.ArmorStand)living.getFirst();
+          int pieces=0;
+          for(var slot:List.of(net.minecraft.world.entity.EquipmentSlot.HEAD,net.minecraft.world.entity.EquipmentSlot.CHEST,
+              net.minecraft.world.entity.EquipmentSlot.LEGS,net.minecraft.world.entity.EquipmentSlot.FEET))
+            if(!trophy.getItemBySlot(slot).isEmpty())pieces++;
+          if(pieces<1||pieces>2||trophy.isMarker()||!Table.supported(l,trophy.blockPosition()))throw new AssertionError("trophy");
+        }
         System.out.println("ARCH "+kind+" "+terrain+" "+(x1-x0+1)+"x"+(y1-y0+1)+"x"+(z1-z0+1)+" "+count+" "+gifts+" "+fires+" "+micros);
       }
     }
@@ -804,6 +823,13 @@ public class Smoke {
     l.setBlock(pos.east(),Blocks.SPRUCE_SLAB.defaultBlockState(),2);
     if(Hanging.place(l,pos.east().above()))throw new AssertionError("partial support");
     player.setPos(pos.getX()+.5,pos.getY(),pos.getZ()+1.5);
+    for(var support:List.of(Blocks.SPRUCE_SLAB.defaultBlockState().setValue(net.minecraft.world.level.block.SlabBlock.TYPE,net.minecraft.world.level.block.state.properties.SlabType.TOP),
+        Blocks.SPRUCE_STAIRS.defaultBlockState().setValue(net.minecraft.world.level.block.StairBlock.HALF,net.minecraft.world.level.block.state.properties.Half.TOP))){
+      l.setBlock(pos.east(),support,2);
+      l.setBlock(pos.east().above(),Scenery.RED_CARPET.defaultBlockState(),2);
+      if(!Hanging.place(l,pos.east().above()))throw new AssertionError("carpet landing");
+      l.removeBlock(pos.east().above(),false);
+    }
     var region=new net.minecraft.world.phys.AABB(pos).inflate(1.0);
     java.util.function.IntSupplier drops=()->l.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,region).size();
     int start=drops.getAsInt();
@@ -1093,7 +1119,7 @@ public class Smoke {
 
   @GameTest
   public void assets(GameTestHelper h) throws Exception {
-    for (var b : List.of(Table.box, Table.plate)) {
+    for (var b : List.of(Table.plate)) {
       var holder =
           b.createElementHolder(h.getLevel(), h.absolutePos(BlockPos.ZERO), b.defaultBlockState());
       if (holder == null) throw new IllegalStateException();

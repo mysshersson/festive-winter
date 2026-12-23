@@ -1,5 +1,5 @@
 plugins { id("net.fabricmc.fabric-loom") version "1.20.2" }
-version = "0.9.0"
+version = "0.9.1"
 group = "winter"
 repositories { maven("https://maven.nucleoid.xyz/"); mavenCentral() }
 dependencies {
@@ -13,8 +13,10 @@ java { toolchain.languageVersion.set(JavaLanguageVersion.of(25)) }
 if (project.hasProperty("smoke")) {
  sourceSets.main { java.srcDir("src/smoke/java") }
  tasks.processResources {
+  val suite=if(project.hasProperty("quick")) "winter.FocusedSmoke" else "winter.Smoke"
+  inputs.property("suite",suite)
   inputs.property("smoke",true)
-  filesMatching("fabric.mod.json") { filter { it.replace("\"main\":", "\"fabric-gametest\":[\"winter.Smoke\"],\"main\":") } }
+  filesMatching("fabric.mod.json") { filter { it.replace("\"main\":", "\"fabric-gametest\":[\"$suite\"],\"main\":") } }
  }
  loom.runs.named("server") { vmArg("-Dfabric-api.gametest"); vmArg("-XX:ActiveProcessorCount=2"); runDir("build/smoke") }
 }

@@ -27,6 +27,16 @@ final class Hanging extends SavedData {
   static void install(){
     CommandRegistrationCallback.EVENT.register((d,r,e)->d.register(literal("festive")
         .then(literal("hanging").requires(hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
+        .executes(c->{
+          var player=c.getSource().getPlayerOrException();
+          var at=player.blockPosition().relative(player.getDirection(),2).above();
+          if(!place(player.level(),at)){
+            c.getSource().sendFailure(Component.literal("Нужна свободная площадка в двух блоках перед вами."));
+            return 0;
+          }
+          c.getSource().sendSuccess(()->Component.literal("Подарок установлен впереди."),true);
+          return 1;
+        })
         .then(argument("pos",BlockPosArgument.blockPos()).executes(c->{
           var src=c.getSource();
           var p=BlockPosArgument.getLoadedBlockPos(c,"pos");
