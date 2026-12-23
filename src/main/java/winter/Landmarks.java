@@ -128,6 +128,14 @@ final class Landmarks extends SavedData {
     if (c.getBlockState(top).is(Blocks.SNOW)) top = top.below();
     var p = top.above();
     var biome = c.getSection(c.getSectionIndex(p.getY())).getBiome(2, (p.getY() >> 2) & 3, 2);
+    if (hall && shore(biome)) {
+      var chunks = l.getChunkSource();
+      var resolver = chunks.getGenerator().getBiomeSource().createUncachedResolver(chunks.randomState());
+      if (nearOcean(resolver, x, z, l.getSeaLevel())) {
+        var deck = deckSite(c, p, biome.is(Biomes.STONY_SHORE));
+        if (deck != null) return new Scenery.Spot(l, deck, "viking", seed, true);
+      }
+    }
     if (hall && c.getBlockState(top).is(Blocks.ICE) && inland(biome))
       return new Scenery.Spot(l, p, "viking", seed);
     if (!biome.value().coldEnoughToSnow(p, l.getSeaLevel()) || !inland(biome)) return null;
@@ -150,48 +158,69 @@ final class Landmarks extends SavedData {
     return true;
   }
 
-  // Verify a closed inland shoreline at ice level using only already loaded chunks.
-  static boolean lake(ServerLevel l, BlockPos p) {
-    var water = new ArrayDeque<BlockPos>();
-    var seen = new HashSet<BlockPos>();
-    for (int x = -3; x <= 3; x++)
-      for (int z = -5; z <= 5; z++) {
-        var ice = p.offset(x, -1, z);
-        if (!l.getBlockState(ice).is(Blocks.ICE) || !l.getBlockState(ice.below()).is(Blocks.WATER))
-          return false;
-      }
-    water.add(p.below());
-    while (!water.isEmpty()) {
-      var q = water.remove();
-      if (!seen.add(q)) continue;
-      if (seen.size() > 2048) return false;
-      int x = q.getX(), z = q.getZ();
-      var c = l.getChunkSource().getChunkNow(x >> 4, z >> 4);
-      if (c == null) return false;
-      var state = c.getBlockState(q);
-      if (!state.is(Blocks.ICE) && !state.is(Blocks.WATER)) {
-        if (!state.isSolidRender()) return false;
-        continue;
-      }
-      if (!inland(
-          c.getSection(c.getSectionIndex(q.getY()))
-              .getBiome((x >> 2) & 3, (q.getY() >> 2) & 3, (z >> 2) & 3))) return false;
-      for (var dir : Direction.Plane.HORIZONTAL) water.add(q.relative(dir));
+  static boolean shore(Holder<net.minecraft.world.level.biome.Biome> b) {
+    return b.is(Biomes.STONY_SHORE) || b.is(Biomes.SNOWY_BEACH);
+  }
+
+  static boolean nearOcean(net.minecraft.world.level.biome.NoiseBiomeResolver resolver, int x, int z, int sea) {
+    for (int r = 4; r <= 16; r += 4)
+      for (int dx = -r; dx <= r; dx += r)
+        for (int dz = -r; dz <= r; dz += r)
+          if ((dx != 0 || dz != 0) && resolver.getNoiseBiome((x >> 2) + dx, sea >> 2, (z >> 2) + dz)
+              .is(BiomeTags.IS_OCEAN)) return true;
+    return false;
+  }
+
+  // Keep the entire deck above the highest rock. Reject unsupported piers before any writes.
+  static BlockPos deckSite(LevelChunk c, BlockPos center, boolean stony) {
+    int high = Integer.MIN_VALUE, rocks = 0;
+    for (int x = -5; x <= 5; x++) for (int z = -6; z <= 6; z++) {
+      var column = center.offset(x,0,z);
+      var at = column.atY(c.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,column.getX(),column.getZ()));
+      var state = c.getBlockState(at);
+      if (state.is(Blocks.SNOW)) state = c.getBlockState(at.below());
+      if (state.is(Blocks.STONE) || state.is(Blocks.ANDESITE) || state.is(Blocks.GRAVEL)) rocks++;
+      if (state.is(net.minecraft.tags.BlockTags.LOGS)) return null;
+      high = Math.max(high, at.getY());
     }
-    return true;
+    if (!stony && rocks < 12) return null;
+    var deck = center.atY(high + 3);
+    if (!c.isInsideBuildHeight(deck.above(13))) return null;
+    for (int x : new int[]{-3,3}) for (int z : new int[]{-6,-3,0,3,6}) {
+      int n=1;
+      while (n<=16 && !c.getBlockState(deck.offset(x,-n,z)).isSolidRender()) n++;
+      if (n>16) return null;
+    }
+    return deck;
+  }
+
+  // Check the ice sheet and water locally. A distant unloaded shoreline cannot veto a lake.
+  static boolean lake(ServerLevel l, BlockPos p) {
+    var c = l.getChunkSource().getChunkNow(p.getX() >> 4,p.getZ() >> 4);
+    if (c == null) return false;
+    int iceCount = 0;
+    for (int x=-3;x<=3;x++) for (int z=-5;z<=5;z++) {
+      var ice = p.offset(x,-1,z);
+      var b = c.getSection(c.getSectionIndex(ice.getY())).getBiome(
+          (ice.getX()>>2)&3,(ice.getY()>>2)&3,(ice.getZ()>>2)&3);
+      if (!inland(b)) return false;
+      if (c.getBlockState(ice).is(Blocks.ICE) && c.getBlockState(ice.below()).is(Blocks.WATER)) iceCount++;
+      else if ((x==0 && z==0) || !c.getBlockState(ice.above()).canBeReplaced()) return false;
+    }
+    return iceCount >= 65;
   }
 
   static void build(Scenery.Spot spot) {
     var l = spot.level;
     var c = l.getChunkAt(spot.pos);
     var b = new Builder(l, spot.pos);
-    if (spot.kind.equals("viking") && !lake(l, spot.pos)) return;
+    if (spot.kind.equals("viking") && !spot.coast && !lake(l, spot.pos)) return;
     if (c.getBlockEntities().keySet().stream()
-        .anyMatch(p -> p.getY() >= spot.pos.getY() - 4 && p.getY() <= spot.pos.getY() + 12)) return;
+        .anyMatch(p -> p.getY() >= spot.pos.getY() - (spot.coast ? 16 : 4) && p.getY() <= spot.pos.getY() + 12)) return;
     switch (spot.kind) {
       case "sleigh" -> b.sleigh();
       case "gingerbread" -> b.ginger();
-      case "viking" -> b.hall();
+      case "viking" -> b.hall(spot.coast);
       default -> throw new IllegalArgumentException(spot.kind);
     }
     b.loot(spot.kind, new Random(spot.seed));
@@ -405,15 +434,47 @@ final class Landmarks extends SavedData {
     // Nordic hall: steep ridge with crossed finials, painted shields and a central hearth.
     static final int[] RIDGE = {6, 6, 7, 8, 9, 8, 7, 6, 6};
 
-    void hall() {
-      platform(3, 5, Blocks.DARK_OAK_PLANKS, Blocks.DEEPSLATE_BRICKS);
-      for (int x = -3; x <= 3; x++) for (int z = -5; z <= 5; z++) put(x, -1, z, Blocks.PACKED_ICE);
+    void pier() {
+      var beam=Blocks.STRIPPED_DARK_OAK_LOG.defaultBlockState().setValue(AXIS,Direction.Axis.X);
+      for (int z=-6;z<=6;z++) {
+        for (int x=-4;x<=4;x++) {
+          put(x,0,z,Math.abs(x)==4 || Math.abs(z)==6 ? Blocks.SPRUCE_PLANKS : Blocks.DARK_OAK_PLANKS);
+          if (z%3==0) put(x,-1,z,beam);
+        }
+        for (int side : new int[]{-1,1}) {
+          if (z%3==0) {
+            for (int n=2;n<=16;n++) {
+              if(level.getBlockState(base.offset(side*3,-n,z)).isSolidRender()) break;
+              put(side*3,-n,z,Blocks.DARK_OAK_LOG);
+            }
+          }
+          if (Math.abs(z)==6) {
+            put(side*3,1,z,Blocks.DARK_OAK_LOG);
+            put(side*3,2,z,Blocks.LANTERN);
+          }
+        }
+      }
+      for(int n=1;n<=16;n++){
+        var at=base.offset(0,-n,-7);
+        if(level.getBlockState(at).isSolidRender()) break;
+        if(!level.getBlockState(at.south()).isSolidRender()) put(0,-n,-6,Blocks.DARK_OAK_LOG);
+        put(0,-n,-7,Blocks.LADDER.defaultBlockState().setValue(HorizontalDirectionalBlock.FACING,Direction.NORTH)
+            .setValue(WATERLOGGED,!level.getFluidState(at).isEmpty()));
+      }
+    }
+
+    void hall(boolean coast) {
+      if (coast) pier();
+      else {
+        platform(3, 5, Blocks.DARK_OAK_PLANKS, Blocks.DEEPSLATE_BRICKS);
+        for (int x = -3; x <= 3; x++) for (int z = -5; z <= 5; z++) put(x, -1, z, Blocks.PACKED_ICE);
+      }
       for (int x = -4; x <= 4; x++) {
         int h = RIDGE[x + 4];
         for (int z = -6; z <= 6; z++) {
           boolean trim = Math.abs(z) == 6 || Math.abs(x) == 4 || x == 0;
           put(x, h, z, trim ? Blocks.DARK_OAK_LOG : Blocks.HAY_BLOCK);
-          if (!trim) put(x, h + 1, z, Blocks.SNOW);
+          if (!trim && !coast) put(x, h + 1, z, Blocks.SNOW);
           if (Math.abs(x) > 3 || Math.abs(z) > 5) continue;
           if (Math.abs(x) == 3 || Math.abs(z) == 5)
             for (int y = 1; y < h; y++) {
@@ -458,6 +519,20 @@ final class Landmarks extends SavedData {
               side * 3,
               Blocks.STRIPPED_SPRUCE_LOG.defaultBlockState().setValue(AXIS, Direction.Axis.X));
         lamp(0, 4, side * 3);
+      }
+      // Painted gables, horizontal lintels and a recessed amber window.
+      for (int end : new int[]{-1,1}) {
+        for(int x=-3;x<=3;x++) {
+          put(x,5,end*5,Blocks.STRIPPED_DARK_OAK_LOG.defaultBlockState().setValue(AXIS,Direction.Axis.X));
+          if(Math.abs(x)<3) put(x,6,end*5,Math.abs(x)==1?RED:Blocks.STRIPPED_SPRUCE_LOG);
+        }
+        put(0,7,end*5,Blocks.OCHRE_FROGLIGHT);
+        put(0,7,end*6,Scenery.vanillaBlock("orange_stained_glass"));
+        put(0,9,end*6,Blocks.CHISELED_DEEPSLATE);
+        for(int s:new int[]{-1,1}) {
+          put(s,9,end*6,Blocks.DARK_OAK_LOG);
+          for(int y=1;y<=4;y++) put(s,y,end*5,Blocks.STRIPPED_DARK_OAK_LOG);
+        }
       }
       door(-5, Blocks.DARK_OAK_DOOR);
       put(0, 0, 0, Blocks.POLISHED_DEEPSLATE);

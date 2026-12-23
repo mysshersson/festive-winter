@@ -188,6 +188,7 @@ final class Scenery {
       loadedCanes.clear();
       probe = null;
       misses.clear();
+      vikingMisses.clear();
       if (search != null) search.interrupt();
       search = null;
       nextSearch = 0;
@@ -360,7 +361,14 @@ final class Scenery {
     final String kind;
     final long seed;
 
+    final boolean coast;
+
     Spot(ServerLevel l, BlockPos p, String k, long s) {
+      this(l,p,k,s,false);
+    }
+
+    Spot(ServerLevel l, BlockPos p, String k, long s, boolean coast) {
+      this.coast=coast;
       level = l;
       pos = p.immutable();
       kind = k;
@@ -369,7 +377,7 @@ final class Scenery {
 
     boolean loaded() {
       return switch (kind) {
-        case "gingerbread", "sleigh", "viking" -> corners(-5,-6,5,6);
+        case "gingerbread", "sleigh", "viking" -> corners(-5,coast ? -7 : -6,5,6);
         case "cabin", "repair" -> corners(-5, -5, 5, 6);
         case "tree" -> corners(-2, -2, 2, 2);
         case "cane" -> corners(0, 0, 2, 0);
@@ -758,6 +766,7 @@ final class Scenery {
     }
 
     decorateCabin(l, origin);
+    festiveFacade(l, origin);
     Gifts.santaBox(l, origin.offset(2, 1, -2), seed,HolidayLoot.Pool.CABIN);
     Gifts.santaBox(l, origin.offset(-3, 1, -2), ~seed,HolidayLoot.Pool.CABIN);
 
@@ -817,6 +826,39 @@ final class Scenery {
     set(l, grate.west(), Blocks.CHISELED_STONE_BRICKS.defaultBlockState());
     set(l, grate.east(), Blocks.CHISELED_STONE_BRICKS.defaultBlockState());
     set(l, grate, joined(bars, true));
+  }
+
+  private static void festiveFacade(ServerLevel l, BlockPos o) {
+    var fir = Blocks.SPRUCE_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT,true);
+    var beam = Blocks.STRIPPED_DARK_OAK_LOG.defaultBlockState().setValue(AXIS,Direction.Axis.X);
+    var red = vanillaBlock("red_terracotta").defaultBlockState();
+    // Snow-framed loft, projecting porch gable and striped winter awning.
+    for(int s:new int[]{-1,1}) {
+      for(int y=1;y<=4;y++) {
+        set(l,o.offset(3*s,y,-3),Blocks.DARK_OAK_LOG.defaultBlockState());
+        set(l,o.offset(s,y,-3),red);
+      }
+      for(int y=1;y<=3;y++) set(l,o.offset(s*2,y,-5),Blocks.STRIPPED_DARK_OAK_LOG.defaultBlockState());
+      set(l,o.offset(s*3,1,-4),Blocks.STONE_BRICKS.defaultBlockState());
+      set(l,o.offset(s*3,2,-4),fir);
+      set(l,o.offset(s*3,3,-4),Blocks.LANTERN.defaultBlockState());
+      set(l,o.offset(s,6,-3),joined(Blocks.GLASS_PANE.defaultBlockState(),true));
+      set(l,o.offset(s,6,-2),Blocks.OCHRE_FROGLIGHT.defaultBlockState());
+      set(l,o.offset(s,7,-3),red);
+      set(l,o.offset(s*2,6,-3),Blocks.DARK_OAK_LOG.defaultBlockState());
+      for(int d=1;d<=2;d++) {
+        set(l,o.offset(s*d,6-d,-5),Blocks.DARK_OAK_STAIRS.defaultBlockState()
+            .setValue(StairBlock.FACING,s>0?Direction.WEST:Direction.EAST));
+        set(l,o.offset(s*d,5-d,-5),d==1?red:beam);
+        set(l,o.offset(s*d,5,-4),fir);
+      }
+    }
+    for(int x=-3;x<=3;x++) set(l,o.offset(x,5,-3),beam);
+    set(l,o.offset(0,4,-5),Blocks.OCHRE_FROGLIGHT.defaultBlockState());
+    set(l,o.offset(0,5,-5),RED_WOOL.defaultBlockState());
+    set(l,o.offset(0,6,-5),Blocks.SNOW_BLOCK.defaultBlockState());
+    set(l,o.offset(0,7,-3),Blocks.CHISELED_STONE_BRICKS.defaultBlockState());
+    set(l,o.offset(0,8,-4),Blocks.OCHRE_FROGLIGHT.defaultBlockState());
   }
 
   private static void decorateCabin(ServerLevel l, BlockPos o) {
@@ -1089,6 +1131,7 @@ final class Scenery {
 
   private static final TicketType CHECK = new TicketType(600, TicketType.FLAG_LOADING);
   private static final LinkedHashSet<Long> misses = new LinkedHashSet<>();
+  private static final LinkedHashSet<Long> vikingMisses = new LinkedHashSet<>();
   private static Probe probe;
 
   // One temporary full chunk at a time. Only the normal new-chunk callback may build.
@@ -1151,7 +1194,9 @@ final class Scenery {
       for (Spot spot : pending)
         if (spot.kind.equals(kind) && spot.pos.getX() >> 4 == active.x()
             && spot.pos.getZ() >> 4 == active.z()) return;
-      misses.add(active.pack());
+      if (kind.equals("viking")) vikingMisses.add(active.pack());
+      else misses.add(active.pack());
+      if (vikingMisses.size()>2048) vikingMisses.removeFirst();
       if (misses.size() > 2048) misses.removeFirst();
       release();
     }
@@ -1171,7 +1216,7 @@ final class Scenery {
   private record Snapshot(ChunkGenerator generator, RandomState random, LevelHeightAccessor height,
       long seed, int sea, int cabinOdds, int caneOdds, BlockPos origin, String kind, int specialOdds,
       List<BlockPos> cabins, Map<Long, Optional<BlockPos>> canes) {
-    BlockPos find(Queue<BlockPos> sites) {
+    BlockPos find(ArrayDeque<BlockPos> sites) {
       if (!kind.equals("cane")) {
         BlockPos result = null;
         long best = (long) range(kind) * range(kind) * 256 + 1;
@@ -1184,7 +1229,7 @@ final class Scenery {
             result = p;
           }
         }
-        if (result == null && !kind.equals("viking") && (kind.equals("cabin") ? cabinOdds : specialOdds) > 0) {
+        if (result == null && (kind.equals("cabin") ? cabinOdds : specialOdds) > 0) {
           scan(generator, random, height, seed, sea, origin, true, range(kind),
               cabinOdds, caneOdds, canes, sites,kind,specialOdds);
         }
@@ -1213,11 +1258,11 @@ final class Scenery {
     boolean cabin = kind.equals("cabin");
     var chunks = level.getChunkSource();
     Map<Long, Optional<BlockPos>> skipped = new HashMap<>();
-    if (!kind.equals("cane")) for (long key : misses) skipped.put(key, Optional.empty());
+    if (!kind.equals("cane")) for (long key : kind.equals("viking") ? vikingMisses : misses) skipped.put(key, Optional.empty());
     boolean special = Landmarks.KINDS.contains(kind);
     var snapshot = new Snapshot(chunks.getGenerator(), chunks.randomState(),
         LevelHeightAccessor.create(level.getMinY(), level.getHeight()), level.getSeed(),
-        level.getSeaLevel(), cfg.cabin_one_in, cfg.candy_one_in, origin, kind, kind.equals("sleigh") ? cfg.sleigh_one_in : cfg.gingerbread_one_in,
+        level.getSeaLevel(), cfg.cabin_one_in, cfg.candy_one_in, origin, kind, kind.equals("viking") ? cfg.viking_one_in : kind.equals("sleigh") ? cfg.sleigh_one_in : cfg.gingerbread_one_in,
         special ? List.copyOf(Landmarks.of(level).sites.get(kind).values()) : cabin ? List.copyOf(Cabins.of(level).positions.values()) : List.of(),
         Map.copyOf(cabin || special ? skipped : loadedCanes));
     var server = level.getServer();
@@ -1281,7 +1326,7 @@ final class Scenery {
   private static void report(CommandSourceStack src, BlockPos origin, String kind, BlockPos found) {
     if (found == null) {
       src.sendFailure(
-          Component.literal("В радиусе " + range(kind)*16 + " блоков нет подтверждённой постройки festive:" + kind + ". Исследуйте снежные биомы и повторите поиск."));
+          Component.literal("В радиусе " + range(kind)*16 + " блоков нет подтверждённой постройки festive:" + kind + (kind.equals("viking") ? ". Ищите у скалистых берегов океана и замёрзших озёр." : ". Исследуйте снежные биомы и повторите поиск.")));
       return;
     }
     int dist =
@@ -1373,13 +1418,19 @@ final class Scenery {
       BlockPos origin,
       String kind,
       int maxChunkRadius) {
+    if (kind.equals("viking")) {
+      var sites = new ArrayDeque<BlockPos>();
+      scan(generator,randomState,level,seed,seaLevel,origin,true,maxChunkRadius,
+          cfg.cabin_one_in,cfg.candy_one_in,Map.of(),sites,kind,cfg.viking_one_in);
+      return sites.peek();
+    }
     return scan(generator, randomState, level, seed, seaLevel, origin, kind.equals("cabin"),
         maxChunkRadius, cfg.cabin_one_in, cfg.candy_one_in, Map.of(), null,kind,0);
   }
 
   private static BlockPos scan(ChunkGenerator generator, RandomState randomState,
       LevelHeightAccessor level, long seed, int seaLevel, BlockPos origin, boolean isCabin,
-      int maxChunkRadius, int cabinOdds, int caneOdds, Map<Long, Optional<BlockPos>> canes, Queue<BlockPos> sites, String kind,int specialOdds) {
+      int maxChunkRadius, int cabinOdds, int caneOdds, Map<Long, Optional<BlockPos>> canes, ArrayDeque<BlockPos> sites, String kind,int specialOdds) {
     if (!isCabin && caneOdds <= 0) return null;
     int budget = 1200;
     int ocx = origin.getX() >> 4;
@@ -1397,6 +1448,32 @@ final class Scenery {
           long key = ChunkPos.pack(cx, cz);
           long h = mix(key ^ seed);
           boolean hitCabin = roll(h, cabinOdds);
+          if (kind.equals("viking")) {
+            if (hitCabin || !roll(mix(~mix(h ^ 0x593ADD37L)),specialOdds) || canes.containsKey(key)) continue;
+            int x=(cx<<4)+8,z=(cz<<4)+8;
+            if (Math.hypot(x-origin.getX(),z-origin.getZ())>maxChunkRadius*16) continue;
+            var b=biomeResolver.getNoiseBiome(x>>2,seaLevel>>2,z>>2);
+            if (Landmarks.shore(b)) {
+              if (!Landmarks.nearOcean(biomeResolver,x,z,seaLevel)) continue;
+              if (!b.is(Biomes.STONY_SHORE)) {
+                // Very steep snowy beaches can expose stone. Reserve most probes for known shores.
+                if (sites.size()>=2 || --budget<0 ||
+                    generator.getFirstOccupiedHeight(x,z,Heightmap.Types.OCEAN_FLOOR_WG,level,randomState)<seaLevel+7) continue;
+              }
+              sites.add(new BlockPos(x,seaLevel,z));
+            } else {
+              if (!Landmarks.inland(b) || !b.value().coldEnoughToSnow(new BlockPos(x,seaLevel,z),seaLevel)) continue;
+              if (--budget < 0) continue;
+              if (generator.getFirstOccupiedHeight(x,z,Heightmap.Types.OCEAN_FLOOR_WG,level,randomState)>seaLevel-3) continue;
+              boolean wet=true;
+              for(int i:new int[]{-3,3}) for(int j:new int[]{-5,5})
+                if(generator.getFirstOccupiedHeight(x+i,z+j,Heightmap.Types.OCEAN_FLOOR_WG,level,randomState)>=seaLevel-1) wet=false;
+              if (!wet) continue;
+              sites.add(new BlockPos(x,seaLevel,z));
+            }
+            if (sites.size()>=8) return null;
+            continue;
+          }
           if (kind.equals("gingerbread") || kind.equals("sleigh")) {
             long rollSeed = mix(h ^ 0x593ADD37L);
             boolean cookie = kind.equals("gingerbread");

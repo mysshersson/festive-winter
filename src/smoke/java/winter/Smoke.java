@@ -625,6 +625,7 @@ public class Smoke {
       }
     };
     int emerald=0,swords=0,armor=0,gifts=0,ingots=0;
+    var giftIds=new TreeSet<String>();
     var custom=new TreeSet<String>();
     for(int i=0;i<10000;i++){
       for(String kind:List.of("cabin","sleigh","gingerbread","viking")){
@@ -653,11 +654,17 @@ public class Smoke {
         if(!parcel.to().isEmpty()||!parcel.from().equals("Санта")||parcel.unlock()!=0||parcel.note().isBlank()
             || !HolidayLoot.WRAPS.contains(parcel.color())||parcel.contents().isEmpty()||parcel.contents().size()>3)
           throw new AssertionError("parcel "+pool);
+        for(var item:parcel.contents()) Winter.items.forEach((name,type)->{
+          if(item.is(type)) giftIds.add(name);
+        });
         var held=parcel.wrap();
         if(i<100)held=ItemStack.CODEC.parse(ops,ItemStack.CODEC.encodeStart(ops,held).getOrThrow()).getOrThrow();
+        var received=Gifts.consume(held,i%2==0?"A":"B",0);
         if(!parcel.allows("A",0)||!parcel.allows("B",0)
-            ||Gifts.consume(held,i%2==0?"A":"B",0)==null || !held.isEmpty() || Gifts.consume(held,"C",0)!=null)
+            ||received==null || received.contents().size()!=parcel.contents().size() || !held.isEmpty() || Gifts.consume(held,"C",0)!=null)
           throw new AssertionError("replay "+pool);
+        for(int k=0;k<received.contents().size();k++)
+          if(!ItemStack.matches(received.contents().get(k),parcel.contents().get(k))) throw new AssertionError("changed gift");
         gifts++;
         extra.addAll(parcel.contents());
       }
@@ -686,6 +693,9 @@ public class Smoke {
       }
       System.out.println("POOL_OK "+pool+" "+total+" "+Arrays.toString(samples));
     }
+    if(!giftIds.equals(Set.of("red","green","gold","blue","cocoa","mandarin","candy","pudding","gingerbread")))
+      throw new AssertionError(giftIds);
+    System.out.println("GIFT_IDS "+giftIds);
     System.out.println("HOLIDAY_OK emerald="+emerald+" swords="+swords+" armor="+armor+" opened="+gifts+" ingots="+ingots+" custom="+custom);
     h.succeed();
   }
@@ -845,6 +855,22 @@ public class Smoke {
           throw new IllegalStateException("gift not consumed");
       }
     }
+    var shore=new BlockPos(cp.getMinBlockX()+8,height+6,cp.getMinBlockZ()+8);
+    for(int x=-5;x<=5;x++) for(int z=-7;z<=6;z++)
+      l.setBlock(shore.offset(x,x<0?-5:0,z),Blocks.STONE.defaultBlockState(),2);
+    if(Landmarks.deckSite(chunk,shore,true)==null) throw new AssertionError("rejected shore");
+    l.setBlock(shore.offset(-3,-5,0),Blocks.AIR.defaultBlockState(),2);
+    if(Landmarks.deckSite(chunk,shore,true)!=null) throw new AssertionError("unsupported pier");
+    l.setBlock(shore.offset(-3,-5,0),Blocks.STONE.defaultBlockState(),2);
+    var deck=Landmarks.deckSite(chunk,shore,true);
+    var pier=new Scenery.Spot(l,deck,"viking",745L,true);
+    if(!pier.loaded()) throw new AssertionError("deck outside chunk");
+    pier.build();
+    if(!Landmarks.intact(chunk,deck,"viking") || !l.getBlockState(deck.offset(0,-1,-7)).is(Blocks.LADDER)
+        || !l.getBlockState(deck.offset(0,1,4)).is(Blocks.CHEST)) throw new AssertionError("pier");
+    for(int n=2;n<=7;n++) if(!l.getBlockState(deck.offset(-3,-n,0)).is(Blocks.DARK_OAK_LOG))
+      throw new AssertionError("floating pile");
+    System.out.println("PIER_OK "+deck);
     } finally {
       l.getServer().getPlayerList().remove(player);
     }
@@ -986,6 +1012,10 @@ public class Smoke {
     var overworldRs =
         RandomState.createForTesting(
             reg.lookupOrThrow(Registries.NOISE), 123456L, overworldSettings.value());
+    var hall=Scenery.locateUnloadedOnGenerator(overworldGen,overworldRs,h.getLevel(),
+        123456L,63,BlockPos.ZERO,"viking",320);
+    if(hall==null) throw new AssertionError("no hall candidates");
+    System.out.println("HALL_SCAN "+hall);
     var foundCabin =
         Scenery.locateUnloadedOnGenerator(
             overworldGen, overworldRs, h.getLevel(), 123456L, 63, BlockPos.ZERO, "cabin", 320);
