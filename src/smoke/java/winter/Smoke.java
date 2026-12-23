@@ -1227,6 +1227,25 @@ public class Smoke {
         123456L,63,BlockPos.ZERO,"viking",320);
     if(hall==null) throw new AssertionError("no hall candidates");
     System.out.println("HALL_SCAN "+hall);
+    // Regression: when a known Viking hall is 2800 blocks away, Snapshot.find MUST still scan for closer ungenerated sites!
+    var farOld = new BlockPos(-248, 64, 342);
+    var playerPos = new BlockPos(2000, 100, 2000);
+    var closerSites = new ArrayDeque<BlockPos>();
+    var snap = new Scenery.Snapshot(
+        overworldGen, overworldRs, h.getLevel(), 123456L, 63,
+        Winter.cfg.cabin_one_in, Winter.cfg.candy_one_in,
+        playerPos, "viking", Winter.cfg.viking_one_in,
+        List.of(farOld), Map.of());
+    var fallbackRes = snap.find(closerSites);
+    if (!farOld.equals(fallbackRes) || closerSites.isEmpty()) {
+      throw new AssertionError("locate failed to scan closer sites when distant hall exists: fallback=" + fallbackRes + " sites=" + closerSites.size());
+    }
+    double oldDist = Math.hypot(farOld.getX() - playerPos.getX(), farOld.getZ() - playerPos.getZ());
+    for (BlockPos cSite : closerSites) {
+      double d = Math.hypot(cSite.getX() - playerPos.getX(), cSite.getZ() - playerPos.getZ());
+      if (d >= oldDist) throw new AssertionError("candidate not closer than fallback: " + d + " >= " + oldDist);
+    }
+    System.out.println("LOCATE_CLOSER_PASS oldDist=" + Math.round(oldDist) + " closerCandidates=" + closerSites.size() + " nearest=" + closerSites.peek());
     var foundCabin =
         Scenery.locateUnloadedOnGenerator(
             overworldGen, overworldRs, h.getLevel(), 123456L, 63, BlockPos.ZERO, "cabin", 320);
