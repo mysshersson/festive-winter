@@ -1,0 +1,19 @@
+{
+  "parent": "festive_winter:explore/root",
+  "display": {
+    "icon": {
+      "id": "minecraft:lantern"
+    },
+    "title": "Свет среди льдов",
+    "description": "Загляните в зимнюю хижину Санты",
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "visit": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

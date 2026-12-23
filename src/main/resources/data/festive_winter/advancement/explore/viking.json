@@ -1,0 +1,19 @@
+{
+  "parent": "festive_winter:explore/root",
+  "display": {
+    "icon": {
+      "id": "minecraft:iron_axe"
+    },
+    "title": "Подо льдом спят драккары",
+    "description": "Найдите длинный дом на замёрзшем озере",
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "visit": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

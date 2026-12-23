@@ -90,6 +90,7 @@ public class Winter implements net.fabricmc.api.ModInitializer {
     boolean winter_generation = true;
     int max_snow_layers = 2;
     int cabin_one_in = 260, candy_one_in = 24;
+    int sleigh_one_in = 180, gingerbread_one_in = 64, viking_one_in = 48;
     boolean village_decor = true;
     long deadline = 1798761600L;
     String fallback = "minecraft:chests/simple_dungeon";
@@ -286,7 +287,10 @@ public class Winter implements net.fabricmc.api.ModInitializer {
                               literal("cabin")
                                   .executes(c -> Scenery.locateCommand(c.getSource(), "cabin")))
                           .then(
-                              literal("cane")
+                              literal("sleigh").executes(c -> Scenery.locateCommand(c.getSource(), "sleigh")))
+                        .then(                              literal("gingerbread").executes(c -> Scenery.locateCommand(c.getSource(), "gingerbread")))
+                        .then(                              literal("viking").executes(c -> Scenery.locateCommand(c.getSource(), "viking")))
+                        .then(                              literal("cane")
                                   .executes(c -> Scenery.locateCommand(c.getSource(), "cane")))));
           d.register(
               literal("locate")
@@ -303,7 +307,10 @@ public class Winter implements net.fabricmc.api.ModInitializer {
                                           .executes(
                                               c -> Scenery.locateCommand(c.getSource(), "cabin")))
                                   .then(
-                                      literal("cane")
+                                      literal("sleigh").executes(c -> Scenery.locateCommand(c.getSource(), "sleigh")))
+                                .then(                                      literal("gingerbread").executes(c -> Scenery.locateCommand(c.getSource(), "gingerbread")))
+                                .then(                                      literal("viking").executes(c -> Scenery.locateCommand(c.getSource(), "viking")))
+                                .then(                                      literal("cane")
                                           .executes(
                                               c -> Scenery.locateCommand(c.getSource(), "cane"))))));
           for (boolean value : List.of(true, false))

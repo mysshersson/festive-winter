@@ -42,18 +42,25 @@ record Parcel(String from, String to, String note, long unlock, List<ItemStack> 
                       ItemStack.CODEC.listOf(1, 3).fieldOf("contents").forGetter(Parcel::contents))
                   .apply(i, Parcel::new));
 
+  static final String PUBLIC = "festive_winter:everyone";
+
+  boolean allows(String uuid, long time) {
+    return (PUBLIC.equals(to) || to.equals(uuid)) && time >= unlock;
+  }
+
   ItemStack wrap() {
     var s = new ItemStack(items.get("gift"));
     s.set(parcel, this);
     var lines = new ArrayList<Component>();
     lines.add(Component.literal("От " + from));
+    if (PUBLIC.equals(to)) lines.add(Component.literal("Для первого нашедшего"));
     if (unlock > 0) lines.add(Component.literal("Открытие " + Instant.ofEpochSecond(unlock)));
     s.set(DataComponents.LORE, new net.minecraft.world.item.component.ItemLore(lines));
     return s;
   }
 
   boolean open(ServerPlayer p, BlockPos pos, Runnable remove) {
-    if (!p.getStringUUID().equals(to) || now() < unlock) {
+    if (!allows(p.getStringUUID(), now())) {
       say(p, "Проверьте адресата и дату открытия.");
       return false;
     }
@@ -78,6 +85,24 @@ record Parcel(String from, String to, String note, long unlock, List<ItemStack> 
 }
 
 class Gifts {
+  static void santaBox(ServerLevel l, BlockPos p, long seed) {
+    if (!on("gifts") || !l.isEmptyBlock(p)) return;
+    var ledger = Ledger.get(l);
+    var key = Table.key(l,p);
+    if (ledger.boxes.containsKey(key)) return;
+    var rng = new Random(Scenery.mix(seed));
+    Item[] pool = {Items.GOLDEN_APPLE, Items.EMERALD, Items.AMETHYST_SHARD, Items.ENDER_PEARL,
+        Items.GOLDEN_CARROT, Items.EXPERIENCE_BOTTLE};
+    var present = new Parcel("Санта", Parcel.PUBLIC, "Пусть дорога домой будет светлой!", 0,
+        List.of(new ItemStack(pool[rng.nextInt(pool.length)]),
+            new ItemStack(Items.COOKIE, 2+rng.nextInt(5)),
+            new ItemStack(on("festive_food") ? items.get("candy") : Items.SNOWBALL, 1+rng.nextInt(3))));
+    if (l.setBlock(p,Table.box.defaultBlockState(),Block.UPDATE_CLIENTS)) {
+      ledger.boxes.put(key,present);
+      ledger.setDirty();
+    }
+  }
+
   static void install() {
     Table.placement("gifts", "gift", Table.box);
     CommandRegistrationCallback.EVENT.register(

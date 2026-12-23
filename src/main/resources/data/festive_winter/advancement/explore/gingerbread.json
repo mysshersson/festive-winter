@@ -1,0 +1,19 @@
+{
+  "parent": "festive_winter:explore/root",
+  "display": {
+    "icon": {
+      "id": "minecraft:cookie"
+    },
+    "title": "Крыша в глазури",
+    "description": "Доберитесь до пряничного дома на снежном склоне",
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "visit": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

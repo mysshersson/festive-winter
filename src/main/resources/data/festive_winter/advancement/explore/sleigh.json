@@ -1,0 +1,19 @@
+{
+  "parent": "festive_winter:explore/root",
+  "display": {
+    "icon": {
+      "id": "minecraft:saddle"
+    },
+    "title": "Стоянка на одну ночь",
+    "description": "Отыщите сани Санты",
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "visit": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

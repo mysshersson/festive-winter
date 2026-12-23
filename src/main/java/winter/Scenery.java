@@ -75,7 +75,7 @@ final class Scenery {
     Items.MUSIC_DISC_MELLOHI
   };
 
-  private static Block vanillaBlock(String path) {
+  static Block vanillaBlock(String path) {
     return BuiltInRegistries.BLOCK.getValue(Identifier.withDefaultNamespace(path));
   }
 
@@ -96,6 +96,7 @@ final class Scenery {
   private static final Map<Long, Optional<BlockPos>> loadedCanes = new HashMap<>();
 
   static void install() {
+    ServerTickEvents.END_SERVER_TICK.register(server -> Landmarks.discover(server.overworld()));
     ServerChunkEvents.CHUNK_LOAD.register(
         (l, c, generated) -> {
           if (l.dimension() != Level.OVERWORLD) return;
@@ -105,6 +106,7 @@ final class Scenery {
             loadedCanes.put(key, generated ? Optional.empty() : findCane(c, hash));
           }
           if (!generated) {
+            Landmarks.of(l).validate(c);
             var index = Cabins.of(l);
             index.inspect(c);
             var floor = index.positions.get(key);
@@ -122,6 +124,7 @@ final class Scenery {
     ServerChunkEvents.CHUNK_UNLOAD.register((l, c) -> {
       if (l.dimension() == Level.OVERWORLD) {
         loadedCanes.remove(c.getPos().pack());
+        Landmarks.of(l).validate(c);
         Cabins.of(l).validate(c);
       }
     });
@@ -255,6 +258,10 @@ final class Scenery {
     VillagePart part = village(l, c);
     if (part == VillagePart.EDGE) return null;
     boolean town = part == VillagePart.START;
+    if (!town && !roll(h,cfg.cabin_one_in)) {
+      var landmark=Landmarks.choose(l,c,h);
+      if(landmark!=null) return landmark;
+    }
     String kind =
         town
             ? "tree"
@@ -274,7 +281,7 @@ final class Scenery {
         var biome =
             c.getSection(c.getSectionIndex(p.getY()))
                 .getBiome((x >> 2) & 3, (p.getY() >> 2) & 3, (z >> 2) & 3);
-        if (!biome.value().coldEnoughToSnow(p, l.getSeaLevel())) continue;
+        if (!biome.is(Biomes.FROZEN_PEAKS) && !biome.is(Biomes.ICE_SPIKES)) continue;
         if (clear(c, p, 4)) return new Spot(l, p, "cabin", h);
       }
       return null;
@@ -323,6 +330,7 @@ final class Scenery {
     }
     var b = c.getBlockState(p).getBlock();
     return b == Blocks.SNOW_BLOCK
+            || (cabin && (b == Blocks.PACKED_ICE || b == Blocks.ICE || b == Blocks.BLUE_ICE))
             || b == Blocks.GRASS_BLOCK
             || b == Blocks.DIRT
             || b == Blocks.PODZOL
@@ -361,6 +369,7 @@ final class Scenery {
 
     boolean loaded() {
       return switch (kind) {
+        case "gingerbread", "sleigh", "viking" -> corners(-5,-6,5,6);
         case "cabin", "repair" -> corners(-5, -5, 5, 6);
         case "tree" -> corners(-2, -2, 2, 2);
         case "cane" -> corners(0, 0, 2, 0);
@@ -375,6 +384,7 @@ final class Scenery {
 
     void build() {
       switch (kind) {
+        case "gingerbread", "sleigh", "viking" -> Landmarks.build(this);
         case "repair" -> {
           if (Cabins.intact(level.getChunkAt(pos), pos)) repairCabin(level, pos);
         }
@@ -748,6 +758,8 @@ final class Scenery {
     }
 
     decorateCabin(l, origin);
+    Gifts.santaBox(l, origin.offset(2, 1, -2), seed);
+    Gifts.santaBox(l, origin.offset(-3, 1, -2), ~seed);
 
     // Treasure Chest (beside fireplace at (2, 1, 4) with valuable vanilla loot + music discs!)
     BlockPos chestPos = origin.offset(2, 1, 4);
@@ -903,18 +915,21 @@ final class Scenery {
       loot.add(new ItemStack(Items.OBSIDIAN, 3 + rng.nextInt(5)));
     }
 
-    // 4. Rare jackpot (22% chance): Ancient Debris or Enchanted Golden Apple!
-    double jackpot = rng.nextDouble();
-    if (jackpot < 0.12) {
-      loot.add(new ItemStack(Items.ANCIENT_DEBRIS, 1 + rng.nextInt(2)));
-    } else if (jackpot < 0.22) {
-      loot.add(new ItemStack(Items.ENCHANTED_GOLDEN_APPLE, 1));
-    }
-
+    var rare = santaTreasure(rng);
+    if (!rare.isEmpty()) loot.add(rare);
     scatterIntoContainer(chest, loot, rng);
   }
 
-  private static void scatterIntoContainer(Container container, List<ItemStack> itemsList, Random rng) {
+  static ItemStack santaTreasure(Random rng) {
+    if (rng.nextInt(100) >= 10) return ItemStack.EMPTY;
+    return switch(rng.nextInt(3)) {
+      case 0 -> new ItemStack(Items.ANCIENT_DEBRIS, 1 + rng.nextInt(2));
+      case 1 -> new ItemStack(Items.ENCHANTED_GOLDEN_APPLE);
+      default -> new ItemStack(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE);
+    };
+  }
+
+  static void scatterIntoContainer(Container container, List<ItemStack> itemsList, Random rng) {
     int size = container.getContainerSize();
     List<Integer> slots = new ArrayList<>(size);
     for (int i = 0; i < size; i++) slots.add(i);
@@ -1063,6 +1078,12 @@ final class Scenery {
   private static Thread search;
   private static long nextSearch;
   private static final int RADIUS = 140;
+  private static int range(String kind) {
+    return switch(kind) {
+      case "cabin", "gingerbread", "viking" -> 320;
+      default -> RADIUS;
+    };
+  }
 
   private static final TicketType CHECK = new TicketType(600, TicketType.FLAG_LOADING);
   private static final LinkedHashSet<Long> misses = new LinkedHashSet<>();
@@ -1073,10 +1094,12 @@ final class Scenery {
     final CommandSourceStack src;
     final BlockPos origin;
     final Queue<BlockPos> sites;
+    final String kind;
     ChunkPos active;
     int ticks;
 
-    Probe(CommandSourceStack src, BlockPos origin, Queue<BlockPos> sites) {
+    Probe(CommandSourceStack src, BlockPos origin, Queue<BlockPos> sites, String kind) {
+      this.kind=kind;
       this.src = src;
       this.origin = origin;
       this.sites = sites;
@@ -1106,16 +1129,25 @@ final class Scenery {
       }
       var chunk = chunks.getChunkNow(active.x(), active.z());
       if (chunk == null) return;
+      if (Landmarks.KINDS.contains(kind)) {
+        var landmarks = Landmarks.of(level);
+        landmarks.validate(chunk);
+        var floor = landmarks.sites.get(kind).get(active.pack());
+        if (floor != null) {
+          complete(entrance(kind,floor));
+          return;
+        }
+      }
       var index = Cabins.of(level);
-      if (index.validate(chunk)) {
+      if (kind.equals("cabin") && index.validate(chunk)) {
         BlockPos floor = index.positions.get(active.pack());
-        if (Math.hypot(floor.getX() - origin.getX(), floor.getZ() - origin.getZ()) <= RADIUS * 16) {
+        if (Math.hypot(floor.getX() - origin.getX(), floor.getZ() - origin.getZ()) <= range(kind) * 16) {
           complete(floor.offset(0, 1, -1));
           return;
         }
       }
       for (Spot spot : pending)
-        if (spot.kind.equals("cabin") && spot.pos.getX() >> 4 == active.x()
+        if (spot.kind.equals(kind) && spot.pos.getX() >> 4 == active.x()
             && spot.pos.getZ() >> 4 == active.z()) return;
       misses.add(active.pack());
       if (misses.size() > 2048) misses.removeFirst();
@@ -1126,17 +1158,21 @@ final class Scenery {
       release();
       probe = null;
       nextSearch = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
-      report(src, origin, "cabin", result);
+      report(src, origin, kind, result);
     }
   }
 
+  private static BlockPos entrance(String kind,BlockPos floor) {
+    return kind.equals("sleigh") ? floor.above(3) : floor.offset(0,1,-2);
+  }
+
   private record Snapshot(ChunkGenerator generator, RandomState random, LevelHeightAccessor height,
-      long seed, int sea, int cabinOdds, int caneOdds, BlockPos origin, boolean cabin,
+      long seed, int sea, int cabinOdds, int caneOdds, BlockPos origin, String kind, int specialOdds,
       List<BlockPos> cabins, Map<Long, Optional<BlockPos>> canes) {
     BlockPos find(Queue<BlockPos> sites) {
-      if (cabin) {
+      if (!kind.equals("cane")) {
         BlockPos result = null;
-        long best = (long) RADIUS * RADIUS * 256 + 1;
+        long best = (long) range(kind) * range(kind) * 256 + 1;
         for (BlockPos p : cabins) {
           if (Thread.currentThread().isInterrupted()) return null;
           long dx = p.getX() - origin.getX(), dz = p.getZ() - origin.getZ();
@@ -1146,14 +1182,14 @@ final class Scenery {
             result = p;
           }
         }
-        if (result == null && cabinOdds > 0) {
-          scan(generator, random, height, seed, sea, origin, true, RADIUS,
-              cabinOdds, caneOdds, canes, sites);
+        if (result == null && !kind.equals("viking") && (kind.equals("cabin") ? cabinOdds : specialOdds) > 0) {
+          scan(generator, random, height, seed, sea, origin, true, range(kind),
+              cabinOdds, caneOdds, canes, sites,kind,specialOdds);
         }
         return result;
       }
       return scan(generator, random, height, seed, sea, origin, false, RADIUS,
-          cabinOdds, caneOdds, canes, null);
+          cabinOdds, caneOdds, canes, null,kind,0);
     }
   }
 
@@ -1175,12 +1211,13 @@ final class Scenery {
     boolean cabin = kind.equals("cabin");
     var chunks = level.getChunkSource();
     Map<Long, Optional<BlockPos>> skipped = new HashMap<>();
-    if (cabin) for (long key : misses) skipped.put(key, Optional.empty());
+    if (!kind.equals("cane")) for (long key : misses) skipped.put(key, Optional.empty());
+    boolean special = Landmarks.KINDS.contains(kind);
     var snapshot = new Snapshot(chunks.getGenerator(), chunks.randomState(),
         LevelHeightAccessor.create(level.getMinY(), level.getHeight()), level.getSeed(),
-        level.getSeaLevel(), cfg.cabin_one_in, cfg.candy_one_in, origin, cabin,
-        cabin ? List.copyOf(Cabins.of(level).positions.values()) : List.of(),
-        Map.copyOf(cabin ? skipped : loadedCanes));
+        level.getSeaLevel(), cfg.cabin_one_in, cfg.candy_one_in, origin, kind, kind.equals("sleigh") ? cfg.sleigh_one_in : cfg.gingerbread_one_in,
+        special ? List.copyOf(Landmarks.of(level).sites.get(kind).values()) : cabin ? List.copyOf(Cabins.of(level).positions.values()) : List.of(),
+        Map.copyOf(cabin || special ? skipped : loadedCanes));
     var server = level.getServer();
     search = Thread.ofPlatform().daemon().name("festive-locate").start(() -> {
       Thread current = Thread.currentThread();
@@ -1211,9 +1248,9 @@ final class Scenery {
       src.sendFailure(Component.literal("Ошибка поиска праздничной постройки."));
       return;
     }
-    if (cabin && result == null && !sites.isEmpty() && on("decor")) {
-      probe = new Probe(src, origin, sites);
-      src.sendSuccess(() -> Component.literal("Проверяю места для хижины. Поиск займёт до 25 секунд при 20 TPS."), false);
+    if (result == null && !sites.isEmpty() && on("decor")) {
+      probe = new Probe(src, origin, sites,kind);
+      src.sendSuccess(() -> Component.literal("Проверяю площадки для постройки. Поиск займёт до 25 секунд при 20 TPS."), false);
       return;
     }
     BlockPos target = result;
@@ -1221,7 +1258,12 @@ final class Scenery {
       int cx = result.getX() >> 4, cz = result.getZ() >> 4;
       long key = ChunkPos.pack(cx, cz);
       var chunk = chunks.getChunkNow(cx, cz);
-      if (cabin) {
+      if (Landmarks.KINDS.contains(kind)) {
+        var index=Landmarks.of(level);
+        if(chunk!=null) index.validate(chunk);
+        target = result.equals(index.sites.get(kind).get(key))
+            ? entrance(kind,result) : null;
+      } else if (cabin) {
         var index = Cabins.of(level);
         target = result.equals(index.positions.get(key)) && (chunk == null || index.validate(chunk))
             ? result.offset(0, 1, -1) : null;
@@ -1237,14 +1279,20 @@ final class Scenery {
   private static void report(CommandSourceStack src, BlockPos origin, String kind, BlockPos found) {
     if (found == null) {
       src.sendFailure(
-          Component.literal("В радиусе 2240 блоков нет подтверждённой постройки festive:" + kind + ". Исследуйте снежные биомы и повторите поиск."));
+          Component.literal("В радиусе " + range(kind)*16 + " блоков нет подтверждённой постройки festive:" + kind + ". Исследуйте снежные биомы и повторите поиск."));
       return;
     }
     int dist =
         (int)
             Math.round(
                 Math.hypot(found.getX() - origin.getX(), found.getZ() - origin.getZ()));
-    String label = kind.equals("cane") ? "Праздничный леденец (festive:cane)" : "Зимняя хижина (festive:cabin)";
+    String label = switch(kind) {
+      case "sleigh" -> "Сани Санты";
+      case "gingerbread" -> "Пряничный домик";
+      case "viking" -> "Дом викинга";
+      case "cane" -> "Праздничный леденец";
+      default -> "Хижина Санты";
+    } + " (festive:" + kind + ")";
     String tpCmd = "/tp @s " + found.getX() + " " + found.getY() + " " + found.getZ();
     Component coords =
         ComponentUtils.wrapInSquareBrackets(
@@ -1258,7 +1306,7 @@ final class Scenery {
                                 Component.translatable("chat.coordinates.tooltip"))));
     src.sendSuccess(
         () ->
-            Component.literal("❄ " + label + " находится на ")
+            Component.literal("❄ " + label + (kind.equals("sleigh") ? " находятся на " : " находится на "))
                 .append(coords)
                 .append(Component.literal(" (" + dist + " бл. от вас)")),
         false);
@@ -1279,6 +1327,7 @@ final class Scenery {
     if (y <= seaLevel || !level.isInsideBuildHeight(y + 12)) return null;
 
     var biome = biomeResolver.getNoiseBiome(x >> 2, (y + 1) >> 2, z >> 2);
+    if (flatRadius == 4 && !biome.is(Biomes.FROZEN_PEAKS) && !biome.is(Biomes.ICE_SPIKES)) return null;
     if (biome.is(Biomes.FROZEN_OCEAN)
         || biome.is(Biomes.DEEP_FROZEN_OCEAN)
         || biome.is(Biomes.FROZEN_RIVER)
@@ -1305,12 +1354,12 @@ final class Scenery {
               Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
               level,
               randomState);
-      if (hy <= seaLevel || Math.abs(hy - y) > (flatRadius == 4 ? 4 : 2)) {
+      if (hy <= seaLevel || Math.abs(hy - y) > (flatRadius >= 4 ? 4 : flatRadius==3?1:2)) {
         return null;
       }
     }
     // For cabins, floor is placed at y+1 so interior air starts at y+2; for canes, ground is y+1.
-    return new BlockPos(x, flatRadius >= 4 ? y + 2 : y + 1, z);
+    return new BlockPos(x, flatRadius == 4 ? y + 2 : y + 1, z);
   }
 
   static BlockPos locateUnloadedOnGenerator(
@@ -1323,13 +1372,14 @@ final class Scenery {
       String kind,
       int maxChunkRadius) {
     return scan(generator, randomState, level, seed, seaLevel, origin, kind.equals("cabin"),
-        maxChunkRadius, cfg.cabin_one_in, cfg.candy_one_in, Map.of(), null);
+        maxChunkRadius, cfg.cabin_one_in, cfg.candy_one_in, Map.of(), null,kind,0);
   }
 
   private static BlockPos scan(ChunkGenerator generator, RandomState randomState,
       LevelHeightAccessor level, long seed, int seaLevel, BlockPos origin, boolean isCabin,
-      int maxChunkRadius, int cabinOdds, int caneOdds, Map<Long, Optional<BlockPos>> canes, Queue<BlockPos> sites) {
+      int maxChunkRadius, int cabinOdds, int caneOdds, Map<Long, Optional<BlockPos>> canes, Queue<BlockPos> sites, String kind,int specialOdds) {
     if (!isCabin && caneOdds <= 0) return null;
+    int budget = 1200;
     int ocx = origin.getX() >> 4;
     int ocz = origin.getZ() >> 4;
     var biomeResolver = generator.getBiomeSource().createUncachedResolver(randomState);
@@ -1345,6 +1395,24 @@ final class Scenery {
           long key = ChunkPos.pack(cx, cz);
           long h = mix(key ^ seed);
           boolean hitCabin = roll(h, cabinOdds);
+          if (kind.equals("gingerbread") || kind.equals("sleigh")) {
+            long rollSeed = mix(h ^ 0x593ADD37L);
+            boolean cookie = kind.equals("gingerbread");
+            if (hitCabin || !roll(cookie ? mix(rollSeed) : rollSeed,specialOdds)
+                || canes.containsKey(key)) continue;
+            int x=(cx<<4)+8,z=(cz<<4)+8;
+            var b=biomeResolver.getNoiseBiome(x>>2,25,z>>2);
+            if (cookie ? !b.is(Biomes.SNOWY_SLOPES)
+                : (!Landmarks.inland(b) || !b.value().coldEnoughToSnow(new BlockPos(x,90,z),seaLevel))) continue;
+            if (--budget<0) return null;
+            var spot=checkUnloadedCandidate(generator,randomState,biomeResolver,level,seaLevel,x,z,cookie?5:3);
+            if(spot!=null && (!cookie || spot.getY()>=90)
+                && Math.hypot(x-origin.getX(),z-origin.getZ())<=maxChunkRadius*16) {
+              sites.add(spot);
+              if(sites.size()>=8) return null;
+            }
+            continue;
+          }
           if (isCabin ? !hitCabin : (hitCabin || !roll(mix(h), caneOdds))) continue;
           var loaded = canes.get(key);
           if (loaded != null) {
@@ -1352,17 +1420,25 @@ final class Scenery {
             continue;
           }
 
+          var surface=biomeResolver.getNoiseBiome(cx*4+2,25,cz*4+2);
+          if(isCabin) {
+            if(!surface.is(Biomes.FROZEN_PEAKS) && !surface.is(Biomes.ICE_SPIKES)) continue;
+          } else if(!Landmarks.inland(surface) || !surface.value().coldEnoughToSnow(
+              new BlockPos((cx<<4)+8, 160, (cz<<4)+8),seaLevel)) continue;
+          int first = Math.floorMod(h,30);
           long tryHash = h;
           for (int i = 0; i < 4; i++) {
             tryHash = mix(tryHash);
+            int slot=(first+i*7)%30;
             int x =
                 isCabin
-                    ? (cx << 4) + 5 + Math.floorMod(tryHash, 6)
+                    ? (cx << 4) + 5 + slot%6
                     : (cx << 4) + 2 + Math.floorMod(tryHash, 12);
             int z =
                 isCabin
-                    ? (cz << 4) + 5 + Math.floorMod(tryHash >>> 8, 5)
+                    ? (cz << 4) + 5 + slot/6
                     : (cz << 4) + 2 + Math.floorMod(tryHash >>> 8, 12);
+            if (--budget<0) return null;
             BlockPos candidate =
                 checkUnloadedCandidate(
                     generator, randomState, biomeResolver, level, seaLevel, x, z, flatRadius);

@@ -605,6 +605,105 @@ public class Smoke {
   }
 
   @GameTest
+  public void treasure(GameTestHelper h) {
+    var l = h.getLevel();
+    var ench=l.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
+    int santa=0,viking=0,swords=0;
+    for(int i=0;i<100;i++) {
+      final int roll=i;
+      var rng=new Random(54321L+i){
+        @Override public int nextInt(int bound) {return bound==100 ? roll : super.nextInt(bound);}
+        @Override public boolean nextBoolean() {return roll%2==0;}
+      };
+      if(!Scenery.santaTreasure(rng).isEmpty()) santa++;
+      var rare=Landmarks.vikingTreasure(l,rng);
+      if(rare.isEmpty()) continue;
+      viking++;
+      boolean sword=rare.is(Items.DIAMOND_SWORD);
+      if(sword) swords++;
+      else if(!List.of(Items.DIAMOND_BOOTS,Items.DIAMOND_LEGGINGS,Items.DIAMOND_HELMET,Items.DIAMOND_CHESTPLATE).contains(rare.getItem()))
+        throw new IllegalStateException("non-diamond gear");
+      var enchants=rare.getEnchantments();
+      if(enchants.getLevel(ench.getOrThrow(sword ? net.minecraft.world.item.enchantment.Enchantments.SHARPNESS
+          : net.minecraft.world.item.enchantment.Enchantments.PROTECTION))!=(sword?5:4) ||
+          enchants.getLevel(ench.getOrThrow(net.minecraft.world.item.enchantment.Enchantments.UNBREAKING))!=3)
+        throw new IllegalStateException("bad enchantment");
+    }
+    if(santa!=10 || viking!=30 || swords!=15) throw new IllegalStateException("rare chance");
+    h.succeed();
+  }
+
+  @GameTest
+  public void landmarks(GameTestHelper h) {
+    var l = h.getLevel();
+    var chunk = l.getChunkAt(h.absolutePos(BlockPos.ZERO));
+    var cp = chunk.getPos();
+    var player = h.makeMockServerPlayerInLevel();
+    try {
+    int height=100;
+    var santa = new BlockPos(cp.getMinBlockX()+8,72,cp.getMinBlockZ()+8);
+    Scenery.buildCabin(l,santa,321);
+    Scenery.Cabins.of(l).record(chunk,santa);
+    player.setPos(santa.getX()+.5,santa.getY()+1,santa.getZ()+.5);
+    Landmarks.visit(l,player);
+    var cabinAdv=l.getServer().getAdvancements().get(Winter.id("explore/cabin"));
+    if (!player.getAdvancements().getOrStartProgress(cabinAdv).isDone()
+        || !l.getBlockState(santa.offset(-3,1,-2)).is(Table.box)
+        || !l.getBlockState(santa.offset(2,1,-2)).is(Table.box)) throw new IllegalStateException("Santa gifts and discovery");
+    for (String kind : Landmarks.KINDS) {
+      var p=new BlockPos(cp.getMinBlockX()+8,height,cp.getMinBlockZ()+8);
+      height+=22;
+      if (kind.equals("viking")) {
+        for(int x=-5;x<=5;x++) for(int z=-7;z<=7;z++) {
+          var at=p.offset(x,-1,z);
+          l.setBlock(at.below(),Blocks.WATER.defaultBlockState(),2);
+          l.setBlock(at,Math.abs(x)==5 || Math.abs(z)==7 ?
+              Blocks.STONE.defaultBlockState():Blocks.ICE.defaultBlockState(),2);
+        }
+        if(!Landmarks.lake(l,p)) throw new IllegalStateException("enclosed lake rejected");
+        l.setBlock(p.below(2),Blocks.STONE.defaultBlockState(),2);
+        if(Landmarks.lake(l,p)) throw new IllegalStateException("dry ice accepted");
+        l.setBlock(p.below(2),Blocks.WATER.defaultBlockState(),2);
+      }
+      var spot=new Scenery.Spot(l,p,kind,56789L);
+      spot.build();
+      if(!Landmarks.intact(chunk,p,kind)) throw new IllegalStateException("missing "+kind);
+      var chestPos=kind.equals("sleigh")?p.offset(0,3,-2):p.offset(0,1,kind.equals("viking")?4:3);
+      if(!(l.getBlockEntity(chestPos) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest))
+        throw new IllegalStateException("no chest "+kind);
+      int count=0,last=0;
+      for(int i=0;i<27;i++) if(!chest.getItem(i).isEmpty()){count++;last=i;}
+      if(count<5 || last<count || !l.getBlockState(chestPos.above()).isAir())
+        throw new IllegalStateException("loot "+kind);
+      var adv=l.getServer().getAdvancements().get(Winter.id("explore/"+kind));
+      if(adv==null) throw new IllegalStateException("missing advancement "+kind);
+      player.setPos(p.getX()+.5,p.getY()+3,p.getZ()+.5);
+      Landmarks.visit(l,player);
+      if(!player.getAdvancements().getOrStartProgress(adv).isDone())
+        throw new IllegalStateException("discovery "+kind);
+      if(kind.equals("sleigh")) {
+        var gift=p.offset(1,4,3);
+        var key=Table.key(l,gift);
+        var ledger=Ledger.get(l);
+        var box=ledger.boxes.get(key);
+        if(box==null || !box.allows("A",0) || !box.allows("B",0)) throw new IllegalStateException("public gift");
+        var personal=new Parcel("A","B","",10,box.contents());
+        if(personal.allows("A",20)||personal.allows("B",9)||!personal.allows("B",10))
+          throw new IllegalStateException("personal gift");
+        player.setPos(gift.getX()+.5,gift.getY()+1,gift.getZ()+.5);
+        Table.box.click(player,l,gift);
+        Table.box.click(player,l,gift);
+        if(ledger.boxes.containsKey(key)||!l.getBlockState(gift).isAir())
+          throw new IllegalStateException("gift not consumed");
+      }
+    }
+    } finally {
+      l.getServer().getPlayerList().remove(player);
+    }
+    h.succeed();
+  }
+
+  @GameTest
   public void scenery(GameTestHelper h) {
     var l = h.getLevel();
     var base = h.absolutePos(new BlockPos(6, 3, 6));
@@ -741,13 +840,17 @@ public class Smoke {
             reg.lookupOrThrow(Registries.NOISE), 123456L, overworldSettings.value());
     var foundCabin =
         Scenery.locateUnloadedOnGenerator(
-            overworldGen, overworldRs, h.getLevel(), 123456L, 63, BlockPos.ZERO, "cabin", 120);
+            overworldGen, overworldRs, h.getLevel(), 123456L, 63, BlockPos.ZERO, "cabin", 320);
     var foundCane =
         Scenery.locateUnloadedOnGenerator(
             overworldGen, overworldRs, h.getLevel(), 123456L, 63, BlockPos.ZERO, "cane", 120);
     if (foundCabin == null || foundCabin.getY() <= 63) {
       throw new IllegalStateException("locate structure festive cabin failed: " + foundCabin);
     }
+    var cabinBiome = overworldSource.createUncachedResolver(overworldRs).getNoiseBiome(
+        foundCabin.getX() >> 2, (foundCabin.getY()-1)>>2, foundCabin.getZ()>>2);
+    if (!cabinBiome.is(Biomes.FROZEN_PEAKS) && !cabinBiome.is(Biomes.ICE_SPIKES))
+      throw new IllegalStateException("cabin outside ice biome");
     if (foundCane == null || foundCane.getY() <= 63) {
       throw new IllegalStateException("locate structure festive cane failed: " + foundCane);
     }
