@@ -297,7 +297,9 @@ final class Scenery {
             c.getSection(c.getSectionIndex(p.getY()))
                 .getBiome((x >> 2) & 3, (p.getY() >> 2) & 3, (z >> 2) & 3);
         if (!biome.is(Biomes.FROZEN_PEAKS) && !biome.is(Biomes.ICE_SPIKES)) continue;
-        if (clear(c, p, 4) && Details.ready(c,p,4,-6,5,5)) return new Spot(l, p, "cabin", h);
+        if (!Landmarks.tooClose(l, "cabin", p.getX(), p.getZ(), c.getPos().pack())
+            && clear(c, p, 4)
+            && Details.ready(c,p,4,-6,5,5)) return new Spot(l, p, "cabin", h);
       }
       return null;
     }
@@ -345,7 +347,7 @@ final class Scenery {
     }
     var b = c.getBlockState(p).getBlock();
     return b == Blocks.SNOW_BLOCK
-            || (cabin && (b == Blocks.PACKED_ICE || b == Blocks.ICE || b == Blocks.BLUE_ICE))
+            || (cabin && (b == Blocks.PACKED_ICE || b == Blocks.BLUE_ICE))
             || b == Blocks.GRASS_BLOCK
             || b == Blocks.DIRT
             || b == Blocks.PODZOL
@@ -1462,7 +1464,7 @@ final class Scenery {
               boolean wet=true;
               for(int i:new int[]{-3,3}) for(int j:new int[]{-5,5})
                 if(generator.getFirstOccupiedHeight(x+i,z+j,Heightmap.Types.OCEAN_FLOOR_WG,level,randomState)>=seaLevel-1) wet=false;
-              if (!wet) continue;
+              if (!wet || !Landmarks.enclosedLake(generator, randomState, biomeResolver, level, x, z, seaLevel)) continue;
               sites.add(new BlockPos(x,seaLevel,z));
             }
             if (sites.size()>=8) return null;

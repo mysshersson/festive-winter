@@ -1,1 +1,3 @@
-{"parent":"minecraft:block/cube_all","textures":{"all":"festive_winter:item/gift"}}
+{
+  "parent": "festive_winter:item/present_red"
+}

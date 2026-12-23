@@ -26,6 +26,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.saveddata.*;
 
 final class Landmarks extends SavedData {
+  static final int MIN_SPACING = 256;
   private static final List<String> VISITS = List.of("cabin", "sleigh", "gingerbread", "viking");
   static final List<String> KINDS = List.of("sleigh", "gingerbread", "viking");
   static final SavedDataType<Landmarks> TYPE =
@@ -133,19 +134,110 @@ final class Landmarks extends SavedData {
       var resolver = chunks.getGenerator().getBiomeSource().createUncachedResolver(chunks.randomState());
       if (nearOcean(resolver, x, z, l.getSeaLevel())) {
         var deck = deckSite(c, p, biome.is(Biomes.STONY_SHORE));
-        if (deck != null) return new Scenery.Spot(l, deck, "viking", seed, true);
+        if (deck != null && !tooClose(l, "viking", deck.getX(), deck.getZ(), c.getPos().pack()))
+          return new Scenery.Spot(l, deck, "viking", seed, true);
       }
     }
-    if (hall && c.getBlockState(top).is(Blocks.ICE) && inland(biome))
-      return new Scenery.Spot(l, p, "viking", seed);
+    if (hall && c.getBlockState(top).is(Blocks.ICE) && inland(biome)) {
+      var chunks = l.getChunkSource();
+      var gen = chunks.getGenerator();
+      var rs = chunks.randomState();
+      var resolver = gen.getBiomeSource().createUncachedResolver(rs);
+      if (!tooClose(l, "viking", x, z, c.getPos().pack())
+          && enclosedLake(gen, rs, resolver, l, x, z, l.getSeaLevel()))
+        return new Scenery.Spot(l, p, "viking", seed);
+    }
     if (!biome.value().coldEnoughToSnow(p, l.getSeaLevel()) || !inland(biome)) return null;
     var soil=Scenery.ground(c,x,z,true);
     if(soil==null) return null;
     p=soil;
-    if (cookie && biome.is(Biomes.SNOWY_SLOPES) && p.getY() >= 90 && fits(c, p, 5, 5, 4) && Details.ready(c,p,5,-6,5,5))
+    if (cookie
+        && biome.is(Biomes.SNOWY_SLOPES)
+        && p.getY() >= 90
+        && !tooClose(l, "gingerbread", p.getX(), p.getZ(), c.getPos().pack())
+        && fits(c, p, 5, 5, 4)
+        && Details.ready(c,p,5,-6,5,5))
       return new Scenery.Spot(l, p, "gingerbread", seed);
-    if (sleigh && fits(c, p, 3, 5, 1) && Details.ready(c,p,4,-7,7,3)) return new Scenery.Spot(l, p, "sleigh", seed);
+    if (sleigh
+        && !tooClose(l, "sleigh", p.getX(), p.getZ(), c.getPos().pack())
+        && fits(c, p, 3, 5, 1)
+        && Details.ready(c,p,4,-7,7,3))
+      return new Scenery.Spot(l, p, "sleigh", seed);
     return null;
+  }
+
+  static boolean tooClose(ServerLevel l, String kind, int x, int z, long ignoreChunkKey) {
+    long minSq = (long) MIN_SPACING * MIN_SPACING;
+    Map<Long, BlockPos> map =
+        kind.equals("cabin") ? Scenery.Cabins.of(l).positions : of(l).sites.get(kind);
+    if (map != null) {
+      for (var entry : map.entrySet()) {
+        if (entry.getKey() == ignoreChunkKey) continue;
+        BlockPos other = entry.getValue();
+        long dx = other.getX() - x, dz = other.getZ() - z;
+        if (dx * dx + dz * dz < minSq) return true;
+      }
+    }
+    for (Scenery.Spot spot : Scenery.pending) {
+      if (!spot.kind.equals(kind) || spot.level != l) continue;
+      long spotKey = ChunkPos.pack(spot.pos.getX() >> 4, spot.pos.getZ() >> 4);
+      if (spotKey == ignoreChunkKey) continue;
+      long dx = spot.pos.getX() - x, dz = spot.pos.getZ() - z;
+      if (dx * dx + dz * dz < minSq) return true;
+    }
+    return false;
+  }
+
+  static boolean nearOceanOrBeach(
+      net.minecraft.world.level.biome.NoiseBiomeResolver resolver,
+      int x,
+      int z,
+      int sea,
+      int maxQuartRadius) {
+    int qx = x >> 2, qy = sea >> 2, qz = z >> 2;
+    for (int r = 4; r <= maxQuartRadius; r += 4) {
+      for (int dx = -r; dx <= r; dx += r) {
+        for (int dz = -r; dz <= r; dz += r) {
+          if (dx == 0 && dz == 0) continue;
+          var b = resolver.getNoiseBiome(qx + dx, qy, qz + dz);
+          if (b.is(BiomeTags.IS_OCEAN) || b.is(BiomeTags.IS_BEACH) || b.is(Biomes.STONY_SHORE)) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  // Rejects open frozen ocean bays and coastal fjords; requires an enclosed inland frozen lake.
+  static boolean enclosedLake(
+      net.minecraft.world.level.chunk.ChunkGenerator generator,
+      net.minecraft.world.level.levelgen.RandomState randomState,
+      net.minecraft.world.level.biome.NoiseBiomeResolver resolver,
+      LevelHeightAccessor height,
+      int x,
+      int z,
+      int seaLevel) {
+    if (nearOceanOrBeach(resolver, x, z, seaLevel, 24)) return false;
+    int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+    boolean[] enclosed = new boolean[8];
+    int landDirs = 0;
+    for (int d = 0; d < dirs.length; d++) {
+      for (int dist : new int[] {24, 48, 72}) {
+        int tx = x + dirs[d][0] * dist;
+        int tz = z + dirs[d][1] * dist;
+        int floor =
+            generator.getFirstOccupiedHeight(
+                tx, tz, Heightmap.Types.OCEAN_FLOOR_WG, height, randomState);
+        if (floor >= seaLevel) {
+          enclosed[d] = true;
+          landDirs++;
+          break;
+        }
+      }
+    }
+    boolean oppositeAxis = (enclosed[0] && enclosed[1]) || (enclosed[2] && enclosed[3]);
+    return landDirs >= 6 && oppositeAxis;
   }
 
   static boolean inland(Holder<net.minecraft.world.level.biome.Biome> b) {

@@ -150,7 +150,7 @@ final class FestiveBook {
     SimpleGui gui = new SimpleGui(MenuType.GENERIC_9x4, player, false);
     gui.setTitle(
         Component.literal("❄ Зимняя книга праздников")
-            .withStyle(s -> s.withColor(TextColor.fromRgb(0x1B3A6B)).withBold(true)));
+            .withStyle(s -> s.withColor(TextColor.fromRgb(0x1B3A6B))));
 
     GuiElement bluePane =
         new GuiElementBuilder(Identifier.withDefaultNamespace("light_blue_stained_glass_pane"))
@@ -240,7 +240,19 @@ final class FestiveBook {
                 styled(" • Либо ПКМ по гигантской трости в снегах", 0xC9D6E3, false),
                 styled("✦ Спешка I (30 сек)", 0xA5D8FF, false))));
 
-    // Row 3: Wrapping Paper, Gifts, Secret Santa
+    gui.setSlot(
+        16,
+        card(
+            "return_snowglobe",
+            "🔮 Снежный шар возврата",
+            0x76FFF4,
+            List.of(
+                styled("Крафт (верстак 3×3):", 0xFFD43B, false),
+                styled(" • Углы: Синий лёд (×4)", 0xFFFFFF, false),
+                styled(" • Крест: Око Эндера (×4) • Центр: Компас возврата", 0xFFFFFF, false),
+                styled("✦ Удерживайте ПКМ (3,5с) — домой за 4 Ока Эндера", 0x8CE99A, false))));
+
+    // Row 3: Wrapping Paper, Thor Horn, 3D Gifts, Secret Santa
     gui.setSlot(
         19,
         card(
@@ -277,16 +289,42 @@ final class FestiveBook {
             List.of(styled("Бумага + Нить + Жёлтый краситель → ×2", 0xFFFFFF, false))));
 
     gui.setSlot(
-        24,
+        23,
         card(
-            "gift",
-            "🎁 Как упаковать подарок",
-            0xFF8787,
+            "thor_horn",
+            "📯 Рог Тора",
+            0xFFD572,
             List.of(
-                styled("1. Положите 1–3 предмета в первые слоты хотбара.", 0xC9D6E3, false),
-                styled("2. Возьмите обёрточную бумагу в левую руку.", 0xC9D6E3, false),
-                styled("3. Введите: /festive wrap <игрок> [подпись]", 0xFFD43B, false),
-                styled("4. Подарок можно поставить на блок или /festive open.", 0x8CE99A, false))));
+                styled("Добыча:", 0xFFD43B, false),
+                styled(" • Редкий трофей в сундуке ярла (лонгхаус викингов)", 0xFFFFFF, false),
+                styled("✦ Вмещает до 9 порций зелий/какао (+15% длительности)", 0x8CE99A, false))));
+
+    int[] giftPreview = {0};
+    Runnable setGiftSlot =
+        new Runnable() {
+          @Override
+          public void run() {
+            String color = HolidayLoot.WRAPS.get(giftPreview[0]);
+            ItemStack preview = new ItemStack(Items.PAPER);
+            preview.set(DataComponents.ITEM_MODEL, id("present_" + color));
+            gui.setSlot(
+                24,
+                new GuiElementBuilder(preview)
+                    .setName(styled("🎁 Как упаковать подарок", 0xFF8787, true))
+                    .addLoreLine(styled("1. Положите 1–3 предмета в первые слоты хотбара.", 0xC9D6E3, false))
+                    .addLoreLine(styled("2. Возьмите обёрточную бумагу в левую руку.", 0xC9D6E3, false))
+                    .addLoreLine(styled("3. Введите: /festive wrap <игрок> [подпись]", 0xFFD43B, false))
+                    .addLoreLine(styled("4. Подарок можно поставить на блок или /festive open.", 0x8CE99A, false))
+                    .addLoreLine(styled("▸ ЛКМ — сменить цвет 3D-подарка (" + color + ")", 0x74C0FC, false))
+                    .setCallback(
+                        () -> {
+                          giftPreview[0] = (giftPreview[0] + 1) % HolidayLoot.WRAPS.size();
+                          this.run();
+                        })
+                    .build());
+          }
+        };
+    setGiftSlot.run();
 
     gui.setSlot(
         25,

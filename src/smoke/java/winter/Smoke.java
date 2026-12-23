@@ -1256,6 +1256,51 @@ public class Smoke {
           throw new IllegalStateException("Missing Polymer asset for festive_winter:" + id);
         }
       }
+      // Verify 3D models for gift, pudding, and present_* (never broken cube_all on 2D sprite!)
+      for (String m : List.of("gift", "pudding", "present_red", "present_green", "present_blue", "present_gold")) {
+        String json = new String(zip.getInputStream(zip.getEntry("assets/festive_winter/models/item/" + m + ".json")).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        if (json.contains("cube_all")) throw new AssertionError("Broken cube_all model: " + m);
+        if ((m.equals("pudding") || m.equals("present_red")) && (!json.contains("\"display\"") || !json.contains("\"elements\"")))
+          throw new AssertionError("Missing 3D geometry/display in " + m);
+      }
+    }
+    // Verify Polymer resolves colored 3D present ITEM_MODEL for every wrap color
+    var testPlayer = h.makeMockServerPlayerInLevel();
+    try {
+      var ctx = ((net.fabricmc.fabric.api.networking.v1.context.PacketContextProvider) testPlayer.connection).getPacketContext();
+      var giftItem = (eu.pb4.polymer.core.api.item.SimplePolymerItem) Winter.items.get("gift");
+      for (String color : HolidayLoot.WRAPS) {
+        var wrapped = new Parcel("A", "B", "Hi", 0L, List.of(new ItemStack(Items.DIAMOND)), color).wrap();
+        var client = giftItem.getPolymerItemStack(wrapped, TooltipFlag.NORMAL, ctx, h.getLevel().registryAccess());
+        if (!Winter.id("present_" + color).equals(client.get(DataComponents.ITEM_MODEL))) {
+          throw new AssertionError("Expected 3D present_" + color + " model, got " + client.get(DataComponents.ITEM_MODEL));
+        }
+      }
+    } finally {
+      h.getLevel().getServer().getPlayerList().remove(testPlayer);
+    }
+    // Verify Scenery.ground rejects thin lake/ocean ice and Landmarks.tooClose enforces 256b spacing across chunks
+    var testChunk = h.getLevel().getChunkAt(h.absolutePos(BlockPos.ZERO));
+    var iceCol = new BlockPos(testChunk.getPos().getMinBlockX() + 3, 62, testChunk.getPos().getMinBlockZ() + 3);
+    h.getLevel().setBlock(iceCol, Blocks.ICE.defaultBlockState(), 2);
+    if (Scenery.ground(testChunk, iceCol.getX(), iceCol.getZ(), true) != null) {
+      throw new AssertionError("Scenery.ground must reject Blocks.ICE");
+    }
+    var lm = Landmarks.of(h.getLevel());
+    var farBase = new BlockPos(50000, 64, 50000);
+    long farKey = net.minecraft.world.level.ChunkPos.pack(farBase.getX() >> 4, farBase.getZ() >> 4);
+    lm.sites.get("viking").put(farKey, farBase);
+    try {
+      long adjKey = net.minecraft.world.level.ChunkPos.pack((farBase.getX() + 16) >> 4, farBase.getZ() >> 4);
+      long distantKey = net.minecraft.world.level.ChunkPos.pack((farBase.getX() + 320) >> 4, farBase.getZ() >> 4);
+      if (!Landmarks.tooClose(h.getLevel(), "viking", farBase.getX() + 16, farBase.getZ(), adjKey)) {
+        throw new AssertionError("Adjacent viking hall not blocked by spacing guard");
+      }
+      if (Landmarks.tooClose(h.getLevel(), "viking", farBase.getX() + 320, farBase.getZ(), distantKey)) {
+        throw new AssertionError("Distant viking hall falsely blocked by spacing guard");
+      }
+    } finally {
+      lm.sites.get("viking").remove(farKey);
     }
     h.succeed();
   }

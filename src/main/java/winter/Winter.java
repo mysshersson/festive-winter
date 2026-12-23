@@ -90,7 +90,7 @@ public class Winter implements net.fabricmc.api.ModInitializer {
     boolean winter_generation = true;
     int max_snow_layers = 2;
     int cabin_one_in = 260, candy_one_in = 24;
-    int sleigh_one_in = 180, gingerbread_one_in = 64, viking_one_in = 48;
+    int sleigh_one_in = 180, gingerbread_one_in = 64, viking_one_in = 96;
     boolean village_decor = true;
     boolean announce_hanging_jackpot = true;
     long deadline = 1798761600L;
@@ -172,6 +172,12 @@ public class Winter implements net.fabricmc.api.ModInitializer {
                   net.fabricmc.fabric.api.networking.v1.context.PacketContext ctx,
                   HolderLookup.Provider lookup) {
                 FestiveBook.applyItemStyling(name, out);
+                if (name.equals("gift")) {
+                  var p = stack.get(parcel);
+                  if (p != null && HolidayLoot.WRAPS.contains(p.color())) {
+                    out.set(DataComponents.ITEM_MODEL, id("present_" + p.color()));
+                  }
+                }
               }
 
               @Override

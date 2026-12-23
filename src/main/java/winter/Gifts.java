@@ -210,8 +210,12 @@ class Gifts {
                   (a, b, c, g) -> {
                     if (!on("gifts") || !p.isAlive() || p.isSpectator()) return;
                     var paper = p.getOffhandItem();
-                    if (List.of("red", "green", "blue", "gold").stream()
-                        .noneMatch(k -> items.get(k) == paper.getItem())) {
+                    String paperColor =
+                        List.of("red", "green", "blue", "gold").stream()
+                            .filter(k -> items.get(k) == paper.getItem())
+                            .findFirst()
+                            .orElse(null);
+                    if (paperColor == null) {
                       say(p, "Нужна обёрточная бумага.");
                       return;
                     }
@@ -228,7 +232,9 @@ class Gifts {
                       list.add(s.copy());
                     }
                     var out =
-                        new Parcel(p.getGameProfile().name(), target, note, unlock, list).wrap();
+                        new Parcel(
+                                p.getGameProfile().name(), target, note, unlock, list, paperColor)
+                            .wrap();
                     gui.close();
                     paper.shrink(1);
                     for (int j = 0; j < count; j++) p.getInventory().setItem(j, ItemStack.EMPTY);
@@ -361,7 +367,8 @@ class Santa {
             || !box.to().equals(v)
             || box.unlock() > cfg.deadline
             || s.mail.containsKey(v)) return 0;
-        s.mail.put(v, new Parcel("Тайный Санта", v, box.note(), cfg.deadline, box.contents()));
+        s.mail.put(
+            v, new Parcel("Тайный Санта", v, box.note(), cfg.deadline, box.contents(), box.color()));
         held.shrink(1);
       }
       case "claim" -> {
