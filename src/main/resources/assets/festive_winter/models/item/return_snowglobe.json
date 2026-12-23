@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "festive_winter:item/return_snowglobe"
+  }
+}

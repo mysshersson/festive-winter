@@ -1,0 +1,69 @@
+{
+  "description": {
+    "translate": "enchantment.festive_winter.snow_strider",
+    "fallback": "Снегоход"
+  },
+  "supported_items": "#minecraft:enchantable/foot_armor",
+  "weight": 3,
+  "max_level": 3,
+  "min_cost": {
+    "base": 8,
+    "per_level_above_first": 10
+  },
+  "max_cost": {
+    "base": 28,
+    "per_level_above_first": 10
+  },
+  "anvil_cost": 4,
+  "slots": [
+    "feet"
+  ],
+  "effects": {
+    "minecraft:location_changed": [
+      {
+        "effect": {
+          "type": "minecraft:attribute",
+          "id": "festive_winter:snow_strider",
+          "attribute": "minecraft:movement_speed",
+          "operation": "add_multiplied_base",
+          "amount": {
+            "type": "minecraft:linear",
+            "base": 0.15,
+            "per_level_above_first": 0.15
+          }
+        },
+        "requirements": {
+          "type": "minecraft:any_of",
+          "terms": [
+            {
+              "type": "minecraft:entity_properties",
+              "entity": "this",
+              "predicate": {
+                "minecraft:movement_affected_by": {
+                  "block": {
+                    "blocks": [
+                      "minecraft:snow",
+                      "minecraft:snow_block",
+                      "minecraft:powder_snow",
+                      "minecraft:ice",
+                      "minecraft:packed_ice",
+                      "minecraft:blue_ice"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "type": "minecraft:location_check",
+              "predicate": {
+                "block": {
+                  "blocks": "minecraft:snow"
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

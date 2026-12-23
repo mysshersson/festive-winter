@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "IEI",
+    "ECE",
+    "IEI"
+  ],
+  "key": {
+    "I": "minecraft:blue_ice",
+    "E": "minecraft:ender_eye",
+    "C": "minecraft:recovery_compass"
+  },
+  "result": {
+    "id": "festive_winter:return_snowglobe"
+  }
+}

@@ -18,9 +18,10 @@ import net.minecraft.world.item.enchantment.*;
 
 // A short-lived roll context. No player polling, scheduled tasks or shared mutable loot.
 class HolidayLoot {
+  static final ResourceKey<Enchantment> STRIDER=ResourceKey.create(Registries.ENCHANTMENT,id("snow_strider"));
   enum Pool {
     FEAST(30,25,25,20), NORTH(25,20,20,20,15), TROPHY(35,35,30),
-    WORKSHOP(30,30,20,20), UTILITY(25,25,20,15,15), COMFORT(25,25,20,15,10,5),
+    WORKSHOP(30,30,20,20), UTILITY(25,25,20,15,15), COMFORT(20,20,20,15,10,5,10),
     SWEETS(30,25,20,15,10), PANTRY(30,20,20,15,15), CACHE(30,25,20,12,10,3),
     HALL_FILL(25,20,15,15,15,10), CABIN_FILL(25,20,20,15,10,10),
     BAKERY_FILL(25,20,20,15,10,10), ROAD(20,20,20,20,20),
@@ -109,7 +110,9 @@ class HolidayLoot {
       case 1->out.add(horn());
       case 2->{
         var boots=rng.nextBoolean()?LEATHER_BOOTS:IRON_BOOTS;
-        out.add(rng.nextBoolean()?enchant(boots,FROST_WALKER,1):enchant(boots,FEATHER_FALLING,count(2,3)));
+        var pair=rng.nextBoolean()?enchant(boots,FROST_WALKER,1):enchant(boots,FEATHER_FALLING,count(2,3));
+        if(chance(10))pair.enchant(level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(STRIDER),count(1,3));
+        out.add(pair);
       }
       case 3->out.add(enchant(SHIELD,UNBREAKING,count(2,3)));
       default->{out.add(currency(3,6));out.add(new ItemStack(rng.nextBoolean()?COMPASS:SPYGLASS));}
@@ -122,7 +125,8 @@ class HolidayLoot {
         out.add(arrows);
       }
       case 1->out.add(trim(false));
-      default->out.add(switch(rng.nextInt(4)){
+      default->out.add(switch(rng.nextInt(5)){
+        case 3->book(STRIDER,count(1,3));
         case 0->book(LOYALTY,3);
         case 1->book(CHANNELING,1);
         case 2->book(SHARPNESS,4);
@@ -159,6 +163,7 @@ class HolidayLoot {
       case 2->book(FORTUNE,2);
       case 3->book(FEATHER_FALLING,4);
       case 4->book(MENDING,1);
+      case 6->book(STRIDER,count(1,3));
       default->new ItemStack(ENCHANTED_GOLDEN_APPLE);
     });
     for(int n=count(2,4);n>0;n--) out.add(switch(roll(Pool.CABIN_FILL)){

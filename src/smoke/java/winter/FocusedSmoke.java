@@ -5,9 +5,59 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.core.BlockPos;
 import java.util.*;
+import net.minecraft.world.item.*;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.core.registries.Registries;
 
 public class FocusedSmoke {
   @GameTest public void horn(GameTestHelper h){new Smoke().horn(h);}
+  @GameTest public void winterTravel(GameTestHelper h){
+    var l=h.getLevel();
+    var p=h.makeMockServerPlayerInLevel();
+    try{
+      var globe=new ItemStack(Winter.items.get("return_snowglobe"));
+      p.setItemInHand(InteractionHand.MAIN_HAND,globe);
+      var inv=p.getInventory();
+      inv.setItem(1,new ItemStack(Items.ENDER_EYE,4));
+      if(globe.getUseDuration(p)!=70)throw new AssertionError("cast");
+      globe.use(l,p,InteractionHand.MAIN_HAND);
+      if(!p.isUsingItem())throw new AssertionError("start");
+      p.stopUsingItem();
+      if(inv.countItem(Items.ENDER_EYE)!=4||p.getCooldowns().isOnCooldown(globe))throw new AssertionError("cancel");
+      inv.removeItem(1,1);
+      globe.finishUsingItem(l,p);
+      if(inv.countItem(Items.ENDER_EYE)!=3||p.getCooldowns().isOnCooldown(globe))throw new AssertionError("fuel");
+      inv.setItem(2,new ItemStack(Items.ENDER_EYE,2));
+      globe.finishUsingItem(l,p);
+      if(inv.countItem(Items.ENDER_EYE)!=1||!p.getCooldowns().isOnCooldown(globe)||globe.isEmpty())throw new AssertionError("return");
+      var enchant=l.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(ReturnGlobe.STRIDER);
+      if(!enchant.is(net.minecraft.tags.EnchantmentTags.IN_ENCHANTING_TABLE))throw new AssertionError("table");
+      var at=h.absolutePos(BlockPos.ZERO).above(29);
+      p.setPos(at.getX()+.5,at.getY()+1,at.getZ()+.5);
+      double base=p.getAttributeValue(Attributes.MOVEMENT_SPEED);
+      for(int n=1;n<=3;n++){
+        var boots=new ItemStack(Items.IRON_BOOTS);
+        boots.enchant(enchant,n);
+        p.setItemSlot(EquipmentSlot.FEET,boots);
+        if(!net.minecraft.world.level.block.PowderSnowBlock.canEntityWalkOnPowderSnow(p))throw new AssertionError("powder");
+        for(var block:List.of(Blocks.SNOW_BLOCK,Blocks.ICE,Blocks.PACKED_ICE,Blocks.BLUE_ICE,Blocks.POWDER_SNOW,Blocks.STONE)){
+          l.setBlock(at,block.defaultBlockState(),2);
+          EnchantmentHelper.runLocationChangedEffects(l,p);
+          double speed=p.getAttributeValue(Attributes.MOVEMENT_SPEED);
+          if(Math.abs(speed/base-(block==Blocks.STONE?1:1+.15*n))>.001||boots.getDamageValue()!=0)
+            throw new AssertionError("speed "+block+" "+n+" "+speed+"/"+base);
+        }
+      }
+      l.setBlock(at.above(),Blocks.SNOW.defaultBlockState(),2);
+      EnchantmentHelper.runLocationChangedEffects(l,p);
+      if(Math.abs(p.getAttributeValue(Attributes.MOVEMENT_SPEED)/base-1.45)>.001)throw new AssertionError("thin snow");
+      System.out.println("TRAVEL_OK");
+    }finally{l.getServer().getPlayerList().remove(p);}
+    h.succeed();
+  }
   @GameTest public void rooms(GameTestHelper h) throws Exception {
     new Smoke().architecture(h,1);
   }
