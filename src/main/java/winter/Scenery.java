@@ -59,7 +59,7 @@ final class Scenery {
   static final Block RED_CONCRETE = vanillaBlock("red_concrete");
   static final Block WHITE_CONCRETE = vanillaBlock("white_concrete");
 
-  private static final Item[] MUSIC_DISCS = {
+  static final Item[] MUSIC_DISCS = {
     Items.MUSIC_DISC_FLURRY,
     Items.MUSIC_DISC_CREATOR,
     Items.MUSIC_DISC_CREATOR_MUSIC_BOX,
@@ -758,8 +758,8 @@ final class Scenery {
     }
 
     decorateCabin(l, origin);
-    Gifts.santaBox(l, origin.offset(2, 1, -2), seed);
-    Gifts.santaBox(l, origin.offset(-3, 1, -2), ~seed);
+    Gifts.santaBox(l, origin.offset(2, 1, -2), seed,HolidayLoot.Pool.CABIN);
+    Gifts.santaBox(l, origin.offset(-3, 1, -2), ~seed,HolidayLoot.Pool.CABIN);
 
     // Treasure Chest (beside fireplace at (2, 1, 4) with valuable vanilla loot + music discs!)
     BlockPos chestPos = origin.offset(2, 1, 4);
@@ -768,7 +768,7 @@ final class Scenery {
         chestPos,
         Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.NORTH));
     if (l.getBlockEntity(chestPos) instanceof ChestBlockEntity chest) {
-      fillTreasureChest(chest, rng);
+      scatterIntoContainer(chest,cabinContents(l,rng),rng);
     }
   }
 
@@ -879,7 +879,7 @@ final class Scenery {
     scatterIntoContainer(barrel, loot, rng);
   }
 
-  private static void fillTreasureChest(ChestBlockEntity chest, Random rng) {
+  static List<ItemStack> cabinContents(ServerLevel level, Random rng) {
     List<ItemStack> loot = new ArrayList<>();
 
     // 1. Music Disc (60% chance — weighted toward winter Flurry & rare discs!)
@@ -915,18 +915,19 @@ final class Scenery {
       loot.add(new ItemStack(Items.OBSIDIAN, 3 + rng.nextInt(5)));
     }
 
+    switch(rng.nextInt(30)){
+      case 0 -> loot.add(new ItemStack(Items.ANCIENT_DEBRIS,1+rng.nextInt(2)));
+      case 1 -> loot.add(new ItemStack(Items.ENCHANTED_GOLDEN_APPLE));
+    }
     var rare = santaTreasure(rng);
     if (!rare.isEmpty()) loot.add(rare);
-    scatterIntoContainer(chest, loot, rng);
+    new HolidayLoot(level,rng).cabin(loot);
+    return loot;
   }
 
   static ItemStack santaTreasure(Random rng) {
-    if (rng.nextInt(100) >= 10) return ItemStack.EMPTY;
-    return switch(rng.nextInt(3)) {
-      case 0 -> new ItemStack(Items.ANCIENT_DEBRIS, 1 + rng.nextInt(2));
-      case 1 -> new ItemStack(Items.ENCHANTED_GOLDEN_APPLE);
-      default -> new ItemStack(Items.EMERALD_BLOCK, 2);
-    };
+    if(rng.nextInt(100)<12) return new ItemStack(Items.EMERALD_BLOCK,2);
+    return ItemStack.EMPTY;
   }
 
   static void scatterIntoContainer(Container container, List<ItemStack> itemsList, Random rng) {
@@ -1012,6 +1013,7 @@ final class Scenery {
     set(l, origin.offset(0, 6, 0), leaves);
     set(l, origin.offset(0, 7, 0), Blocks.GOLD_BLOCK.defaultBlockState());
     set(l, origin.offset(0, 8, 0), snow);
+    Hanging.place(l,origin.offset(-1,1,1));
   }
 
   private static void set(ServerLevel l, BlockPos pos, BlockState state) {

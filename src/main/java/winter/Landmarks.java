@@ -196,8 +196,8 @@ final class Landmarks extends SavedData {
     }
     b.loot(spot.kind, new Random(spot.seed));
     if (spot.kind.equals("sleigh")) {
-      Gifts.santaBox(l, spot.pos.offset(-1, 4, 3), spot.seed);
-      Gifts.santaBox(l, spot.pos.offset(1, 4, 3), ~spot.seed);
+      Gifts.santaBox(l, spot.pos.offset(-1, 4, 3), spot.seed,HolidayLoot.Pool.SLEIGH);
+      Gifts.santaBox(l, spot.pos.offset(1, 4, 3), ~spot.seed,HolidayLoot.Pool.SLEIGH);
     }
     if (intact(c, spot.pos, spot.kind)) {
       var index = of(l);
@@ -207,11 +207,12 @@ final class Landmarks extends SavedData {
   }
 
   static ItemStack vikingTreasure(ServerLevel l, Random rng) {
-    if (rng.nextInt(100) >= 30) return ItemStack.EMPTY;
+    int rareRoll=rng.nextInt(100);
+    if (rareRoll>=45) return ItemStack.EMPTY;
     Item[] armor = {
       Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS
     };
-    boolean sword = rng.nextBoolean();
+    boolean sword = rareRoll<30;
     var stack = new ItemStack(sword ? Items.DIAMOND_SWORD : armor[rng.nextInt(armor.length)]);
     var ench = l.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
     if (sword) {
@@ -467,30 +468,20 @@ final class Landmarks extends SavedData {
       put(0, 3, 5, Blocks.CHISELED_DEEPSLATE);
     }
 
-    void loot(String kind, Random rng) {
+    static List<ItemStack> contents(ServerLevel level,String kind,Random rng) {
       var contents = new ArrayList<ItemStack>();
-      int y = 1, z = 3;
+      var pools=new HolidayLoot(level,rng);
       switch (kind) {
         case "sleigh" -> {
-          y = 3;
-          z = -2;
+          pools.boxes(contents,HolidayLoot.Pool.SLEIGH);
           contents.add(new ItemStack(Items.GOLDEN_APPLE));
           contents.add(new ItemStack(Items.EMERALD, 1 + rng.nextInt(4)));
           contents.add(new ItemStack(Items.SADDLE));
           contents.add(new ItemStack(Items.CARROT, 3 + rng.nextInt(8)));
           if (rng.nextInt(4) == 0) contents.add(new ItemStack(Items.GOLDEN_HORSE_ARMOR));
         }
-        case "gingerbread" -> {
-          contents.add(new ItemStack(Items.COOKIE, 5 + rng.nextInt(10)));
-          contents.add(new ItemStack(Items.HONEY_BOTTLE, 1 + rng.nextInt(3)));
-          contents.add(new ItemStack(Items.PUMPKIN_PIE, 2 + rng.nextInt(4)));
-          contents.add(new ItemStack(Items.COCOA_BEANS, 3 + rng.nextInt(5)));
-          contents.add(new ItemStack(Items.CAKE));
-          if (on("festive_food"))
-            contents.add(new ItemStack(items.get("gingerbread"), 3 + rng.nextInt(5)));
-        }
+        case "gingerbread" -> pools.gingerbread(contents);
         case "viking" -> {
-          z = 4;
           var rare = vikingTreasure(level, rng);
           if (!rare.isEmpty()) contents.add(rare);
           var axe = new ItemStack(Items.IRON_AXE);
@@ -509,9 +500,17 @@ final class Landmarks extends SavedData {
           contents.add(new ItemStack(Items.SPRUCE_BOAT));
           contents.add(new ItemStack(Items.GOLD_INGOT, 2 + rng.nextInt(5)));
           if (rng.nextInt(5) == 0) contents.add(new ItemStack(Items.TRIDENT));
+          pools.viking(contents);
         }
       }
-      contents.add(new ItemStack(Items.IRON_NUGGET, 3 + rng.nextInt(8)));
+      if (!kind.equals("gingerbread")) contents.add(new ItemStack(Items.IRON_NUGGET, 3 + rng.nextInt(8)));
+      return contents;
+    }
+
+    void loot(String kind, Random rng) {
+      var contents=contents(level,kind,rng);
+      int y=kind.equals("sleigh")?3:1;
+      int z=kind.equals("sleigh")?-2:kind.equals("viking")?4:3;
       put(
           0,
           y,

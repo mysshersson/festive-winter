@@ -30,7 +30,10 @@ import net.minecraft.world.level.saveddata.*;
 import net.minecraft.world.level.storage.loot.*;
 import net.minecraft.world.level.storage.loot.predicates.*;
 
-record Parcel(String from, String to, String note, long unlock, List<ItemStack> contents) {
+record Parcel(String from, String to, String note, long unlock, List<ItemStack> contents, String color) {
+  Parcel(String from,String to,String note,long unlock,List<ItemStack> contents){
+    this(from,to,note,unlock,contents,"");
+  }
   static final Codec<Parcel> CODEC =
       RecordCodecBuilder.create(
           i ->
@@ -39,13 +42,13 @@ record Parcel(String from, String to, String note, long unlock, List<ItemStack> 
                       Codec.STRING.fieldOf("to").forGetter(Parcel::to),
                       Codec.STRING.fieldOf("note").forGetter(Parcel::note),
                       Codec.LONG.fieldOf("unlock").forGetter(Parcel::unlock),
-                      ItemStack.CODEC.listOf(1, 3).fieldOf("contents").forGetter(Parcel::contents))
+                      ItemStack.CODEC.listOf(1, 3).fieldOf("contents").forGetter(Parcel::contents),Codec.STRING.optionalFieldOf("color","").forGetter(Parcel::color))
                   .apply(i, Parcel::new));
 
   static final String PUBLIC = "festive_winter:everyone";
 
   boolean allows(String uuid, long time) {
-    return (PUBLIC.equals(to) || to.equals(uuid)) && time >= unlock;
+    return (to.isEmpty() || PUBLIC.equals(to) || to.equals(uuid)) && time >= unlock;
   }
 
   ItemStack wrap() {
@@ -53,7 +56,13 @@ record Parcel(String from, String to, String note, long unlock, List<ItemStack> 
     s.set(parcel, this);
     var lines = new ArrayList<Component>();
     lines.add(Component.literal("От " + from));
-    if (PUBLIC.equals(to)) lines.add(Component.literal("Для первого нашедшего"));
+    if(!color.isEmpty()) {
+      int rgb = switch(color){case "red"->0xFF6060;case "green"->0x69DB7C;case "blue"->0x74C0FC; default->0xFFD43B;};
+      var label=switch(color){case "red"->"Алая";case "green"->"Еловая";case "blue"->"Лазурная"; default->"Золотая";};
+      s.set(DataComponents.CUSTOM_NAME,Component.literal("🎁 Подарок").withColor(rgb));
+      lines.add(Component.literal(label+" обёртка").withColor(rgb));
+    }
+    if (to.isEmpty() || PUBLIC.equals(to)) lines.add(Component.literal("Для первого нашедшего"));
     if (unlock > 0) lines.add(Component.literal("Открытие " + Instant.ofEpochSecond(unlock)));
     s.set(DataComponents.LORE, new net.minecraft.world.item.component.ItemLore(lines));
     return s;
@@ -65,6 +74,11 @@ record Parcel(String from, String to, String note, long unlock, List<ItemStack> 
       return false;
     }
     remove.run();
+    deliver(p,pos);
+    return true;
+  }
+
+  void deliver(ServerPlayer p,BlockPos pos){
     say(p, "От " + from + " — " + note);
     contents.forEach(s -> Block.popResource(p.level(), pos, s.copy()));
     p.level().playSound(null, pos, SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 1, 1);
@@ -80,30 +94,32 @@ record Parcel(String from, String to, String note, long unlock, List<ItemStack> 
               .2,
               .2,
               .03);
-    return true;
   }
 }
 
 class Gifts {
-  static void santaBox(ServerLevel l, BlockPos p, long seed) {
+  static void santaBox(ServerLevel l, BlockPos p, long seed,HolidayLoot.Pool pool) {
     if (!on("gifts") || !l.isEmptyBlock(p)) return;
     var ledger = Ledger.get(l);
     var key = Table.key(l,p);
     if (ledger.boxes.containsKey(key)) return;
-    var rng = new Random(Scenery.mix(seed));
-    Item[] pool = {Items.GOLDEN_APPLE, Items.EMERALD, Items.AMETHYST_SHARD, Items.ENDER_PEARL,
-        Items.GOLDEN_CARROT, Items.EXPERIENCE_BOTTLE};
-    var present = new Parcel("Санта", Parcel.PUBLIC, "Пусть дорога домой будет светлой!", 0,
-        List.of(new ItemStack(pool[rng.nextInt(pool.length)]),
-            new ItemStack(Items.COOKIE, 2+rng.nextInt(5)),
-            new ItemStack(on("festive_food") ? items.get("candy") : Items.SNOWBALL, 1+rng.nextInt(3))));
+    var present = new HolidayLoot(l,new Random(Scenery.mix(seed))).present(pool);
     if (l.setBlock(p,Table.box.defaultBlockState(),Block.UPDATE_CLIENTS)) {
       ledger.boxes.put(key,present);
       ledger.setDirty();
     }
   }
 
+  static Parcel consume(ItemStack held, String uuid, long time) {
+    if (held.isEmpty() || !held.is(items.get("gift"))) return null;
+    var b=held.get(parcel);
+    if(b==null || !b.allows(uuid,time)) return null;
+    held.shrink(1);
+    return b;
+  }
+
   static void install() {
+    Hanging.install();
     Table.placement("gifts", "gift", Table.box);
     CommandRegistrationCallback.EVENT.register(
         (d, r, e) ->
@@ -116,11 +132,13 @@ class Gifts {
                                   var p = c.getSource().getPlayerOrException();
                                   if (!on("gifts") || p.isSpectator()) return 0;
                                   var held = p.getMainHandItem();
-                                  var b = held.get(parcel);
-                                  return b != null
-                                          && b.open(p, p.blockPosition(), () -> held.shrink(1))
-                                      ? 1
-                                      : 0;
+                                  var b=consume(held,p.getStringUUID(),now());
+                                  if(b==null) {
+                                    say(p,"Возьмите подарок и проверьте адресата и дату открытия.");
+                                    return 0;
+                                  }
+                                  b.deliver(p,p.blockPosition());
+                                  return 1;
                                 }))));
     CommandRegistrationCallback.EVENT.register(
         (d, r, e) ->
@@ -347,6 +365,10 @@ class Santa {
       case "claim" -> {
         if (!late || v == null || s.claimed.contains(u) || !on("gifts")) return 0;
         var box = s.mail.get(u);
+        if (box == null && (cfg.fallback.equals("minecraft:chests/simple_dungeon") ||
+            cfg.fallback.equals("festive_winter:default_santa_loot"))) {
+          box = new HolidayLoot(p.level(),new Random()).present(HolidayLoot.Pool.RESERVE);
+        }
         if (box == null) {
           var key = ResourceKey.create(Registries.LOOT_TABLE, Identifier.parse(cfg.fallback));
           var loot = p.level().getServer().reloadableRegistries().getLootTable(key);

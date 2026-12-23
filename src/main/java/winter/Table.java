@@ -31,7 +31,7 @@ import net.minecraft.world.phys.*;
 
 public class Table extends Block
     implements eu.pb4.polymer.core.api.block.PolymerBlock, BlockWithElementHolder {
-  static Table box, plate;
+  static Table box, plate, hanging;
   final String name, module;
 
   Table(Properties props, String name, String module) {
@@ -60,6 +60,7 @@ public class Table extends Block
 
     box = make("gift", "gifts");
     plate = make("pudding", "festive_food");
+    hanging = make("hanging_gift","gifts");
   }
 
   public BlockState getPolymerBlockState(BlockState state, PacketContext ctx) {
@@ -101,6 +102,7 @@ public class Table extends Block
 
   // Successful opens and admin pickups consume their entries before removing the block.
   public static void removed(ServerLevel level, BlockPos pos, BlockState old) {
+    if(old.is(hanging)){Hanging.of(level).forget(pos);return;}
     var data = Ledger.get(level);
     String k = key(level, pos);
     if (old.is(box)) {
@@ -119,6 +121,7 @@ public class Table extends Block
         || !p.isAlive()
         || p.distanceToSqr(Vec3.atCenterOf(pos)) > 25
         || l.getBlockState(pos).getBlock() != this) return;
+    if(this==hanging){Hanging.of(l).open(l,pos,p);return;}
     var data = Ledger.get(l);
     var k = key(l, pos);
     if (p.isShiftKeyDown() && admin(p.createCommandSourceStack())) {
@@ -166,7 +169,7 @@ public class Table extends Block
   public ElementHolder createElementHolder(ServerLevel l, BlockPos pos, BlockState state) {
     var holder = new ElementHolder();
 
-    var display = new ItemDisplayElement(items.get(name));
+    var display = new ItemDisplayElement(items.get(this==hanging?"gift":name));
     display.setScale(new org.joml.Vector3f(.9f));
     holder.addElement(display);
     var hit =

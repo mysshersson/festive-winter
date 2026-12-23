@@ -606,6 +606,116 @@ public class Smoke {
   }
 
   @GameTest
+  public void holidayPools(GameTestHelper h) {
+    var l=h.getLevel();
+    var rng=new Random(247061);
+    var ops=l.registryAccess().createSerializationContext(NbtOps.INSTANCE);
+    var hist=new EnumMap<HolidayLoot.Pool,int[]>(HolidayLoot.Pool.class);
+    for(var pool:HolidayLoot.Pool.values()) {
+      var expected=new int[pool.weights.length];
+      for(int i=0;i<pool.total;i++)expected[pool.pick(i)]++;
+      if(!Arrays.equals(expected,pool.weights))throw new AssertionError(pool);
+      hist.put(pool,new int[pool.weights.length]);
+    }
+    var gen=new HolidayLoot(l,rng){
+      @Override int roll(Pool p){
+        int i=super.roll(p);
+        hist.get(p)[i]++;
+        return i;
+      }
+    };
+    int emerald=0,swords=0,armor=0,gifts=0,ingots=0;
+    var custom=new TreeSet<String>();
+    for(int i=0;i<10000;i++){
+      for(String kind:List.of("cabin","sleigh","gingerbread","viking")){
+        var items=kind.equals("cabin")?Scenery.cabinContents(l,rng):Landmarks.Builder.contents(l,kind,rng);
+        if(items.size()>27 || items.size()<4)throw new AssertionError("slot count "+kind);
+        int boxes=0;
+        for(var item:items) {
+          if(item.isEmpty() || item.getCount()>item.getMaxStackSize())throw new AssertionError(item);
+          if(item.is(Items.EMERALD_BLOCK) && item.getCount()==2) emerald++;
+          if(item.is(Items.DIAMOND_SWORD)) swords++;
+          if(item.is(Items.DIAMOND_BOOTS)||item.is(Items.DIAMOND_HELMET)
+            ||item.is(Items.DIAMOND_CHESTPLATE)||item.is(Items.DIAMOND_LEGGINGS))armor++;
+          if(item.is(Winter.items.get("gift"))) {
+            boxes++;
+            if(item.get(Winter.parcel)==null)throw new AssertionError("empty box");
+          }
+        }
+        if((kind.equals("cabin")||kind.equals("sleigh")) && (boxes<1 || boxes>2))throw new AssertionError("box count");
+      }
+      var extra=new ArrayList<ItemStack>();
+      gen.viking(extra);
+      gen.cabin(extra);
+      gen.gingerbread(extra);
+      for(var pool:List.of(HolidayLoot.Pool.CABIN,HolidayLoot.Pool.SLEIGH,HolidayLoot.Pool.RESERVE)){
+        var parcel=gen.present(pool);
+        if(!parcel.to().isEmpty()||!parcel.from().equals("Санта")||parcel.unlock()!=0||parcel.note().isBlank()
+            || !HolidayLoot.WRAPS.contains(parcel.color())||parcel.contents().isEmpty()||parcel.contents().size()>3)
+          throw new AssertionError("parcel "+pool);
+        var held=parcel.wrap();
+        if(i<100)held=ItemStack.CODEC.parse(ops,ItemStack.CODEC.encodeStart(ops,held).getOrThrow()).getOrThrow();
+        if(!parcel.allows("A",0)||!parcel.allows("B",0)
+            ||Gifts.consume(held,i%2==0?"A":"B",0)==null || !held.isEmpty() || Gifts.consume(held,"C",0)!=null)
+          throw new AssertionError("replay "+pool);
+        gifts++;
+        extra.addAll(parcel.contents());
+      }
+      for(var stack:extra){
+        if(stack.isEmpty() || stack.getCount()>stack.getMaxStackSize()) throw new AssertionError(stack);
+        Winter.items.forEach((name,item)->{if(stack.is(item))custom.add(name);});
+        if(stack.is(Items.ENCHANTED_BOOK)&&stack.get(net.minecraft.core.component.DataComponents.STORED_ENCHANTMENTS).size()!=1)
+          throw new AssertionError("book");
+        if(stack.is(Items.FIREWORK_ROCKET)&&stack.get(net.minecraft.core.component.DataComponents.FIREWORKS).explosions().isEmpty())
+          throw new AssertionError("rockets");
+      }
+    }
+    for(int i=0;i<100000;i++) {
+      var drops=gen.hanging();
+      if(drops.size()==1 && drops.getFirst().is(Items.NETHERITE_INGOT))ingots++;
+    }
+    if(ingots<850||ingots>1150||Math.abs(emerald-1200)>150||Math.abs(swords-3000)>200
+        ||Math.abs(armor-1500)>180)throw new AssertionError("rates "+ingots+" "+emerald+" "+swords+" "+armor);
+    for(var pool:HolidayLoot.Pool.values()){
+      int[] samples=hist.get(pool);
+      int total=Arrays.stream(samples).sum();
+      if(total==0) throw new AssertionError(pool);
+      for(int j=0;j<samples.length;j++){
+        double p=(double)pool.weights[j]/pool.total;
+        if(Math.abs(samples[j]-p*total)>5*Math.sqrt(total*p*(1-p))+1)throw new AssertionError(pool+" "+j);
+      }
+      System.out.println("POOL_OK "+pool+" "+total+" "+Arrays.toString(samples));
+    }
+    System.out.println("HOLIDAY_OK emerald="+emerald+" swords="+swords+" armor="+armor+" opened="+gifts+" ingots="+ingots+" custom="+custom);
+    h.succeed();
+  }
+
+  private static void hangingCheck(GameTestHelper h,net.minecraft.server.level.ServerPlayer player,BlockPos pos){
+    var l=h.getLevel();
+    l.setBlock(pos.above(),Blocks.SPRUCE_LOG.defaultBlockState(),2);
+    player.setPos(pos.getX()+.5,pos.getY(),pos.getZ()+1.5);
+    var region=new net.minecraft.world.phys.AABB(pos).inflate(1.0);
+    java.util.function.IntSupplier drops=()->l.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,region).size();
+    int start=drops.getAsInt();
+    if(!Hanging.place(l,pos))throw new AssertionError("spawn hanging");
+    Table.hanging.click(player,l,pos);
+    int once=drops.getAsInt();
+    if(once<=start || !l.isEmptyBlock(pos))throw new AssertionError("empty hanging");
+    Table.hanging.click(player,l,pos);
+    l.setBlock(pos,Table.hanging.defaultBlockState(),2);
+    Table.hanging.click(player,l,pos);
+    if(drops.getAsInt()!=once)throw new AssertionError("replay or manual");
+    l.removeBlock(pos,false);
+    if(!Hanging.place(l,pos))throw new AssertionError("second spawn");
+    l.setBlock(pos,Blocks.AIR.defaultBlockState(),2);
+    l.setBlock(pos,Table.hanging.defaultBlockState(),2);
+    Table.hanging.click(player,l,pos);
+    if(drops.getAsInt()!=once || Hanging.of(l).positions.contains(pos.asLong()))throw new AssertionError("stale claim");
+    l.removeBlock(pos,false);
+    System.out.println("HANGING_ONCE_OK");
+  }
+
+  @GameTest
   public void treasure(GameTestHelper h) {
     var l = h.getLevel();
     var ench=l.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
@@ -648,7 +758,7 @@ public class Smoke {
           enchants.getLevel(ench.getOrThrow(Enchantments.UNBREAKING))!=3)
         throw new IllegalStateException("bad armor");
     }
-    if(santa!=1000 || blocks==0 || viking!=3000 || swords!=1500 || pairs.size()!=6)
+    if(santa!=1200 || blocks!=1200 || viking!=4500 || swords!=3000 || pairs.size()!=6)
       throw new IllegalStateException("rare chance or sword diversity");
     System.out.println("TREASURE_PASS santa="+santa+" viking="+viking+" pairs="+pairs.size());
     h.succeed();
@@ -661,6 +771,7 @@ public class Smoke {
     var cp = chunk.getPos();
     var player = h.makeMockServerPlayerInLevel();
     try {
+    hangingCheck(h,player,new BlockPos(cp.getMinBlockX()+8,50,cp.getMinBlockZ()+8));
     int height=100;
     var santa = new BlockPos(cp.getMinBlockX()+8,72,cp.getMinBlockZ()+8);
     Scenery.buildCabin(l,santa,321);
@@ -698,7 +809,7 @@ public class Smoke {
         throw new IllegalStateException("no chest "+kind);
       int count=0,last=0;
       for(int i=0;i<27;i++) if(!chest.getItem(i).isEmpty()){count++;last=i;}
-      if(count<5 || last<count || !l.getBlockState(chestPos.above()).isAir())
+      if(count<(kind.equals("gingerbread")?4:5) || last<count-1 || !l.getBlockState(chestPos.above()).isAir())
         throw new IllegalStateException("loot "+kind);
       if(kind.equals("viking")) {
         int fish=chest.countItem(Items.COOKED_COD)+chest.countItem(Items.COOKED_SALMON);

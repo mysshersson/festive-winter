@@ -92,8 +92,9 @@ public class Winter implements net.fabricmc.api.ModInitializer {
     int cabin_one_in = 260, candy_one_in = 24;
     int sleigh_one_in = 180, gingerbread_one_in = 64, viking_one_in = 48;
     boolean village_decor = true;
+    boolean announce_hanging_jackpot = true;
     long deadline = 1798761600L;
-    String fallback = "minecraft:chests/simple_dungeon";
+    String fallback = "festive_winter:default_santa_loot";
   }
 
   static Config cfg;
