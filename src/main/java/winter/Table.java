@@ -42,18 +42,55 @@ public class Table extends Block
 
   static Table make(String name, String mod) {
     var k = ResourceKey.create(Registries.BLOCK, id(name));
-    return Registry.register(
-        BuiltInRegistries.BLOCK,
-        k,
-        new Table(
-            Properties.of()
-                .setId(k)
-                .strength(0.8f, 0.8f)
-                .noLootTable()
-                .noOcclusion()
-                .pushReaction(net.minecraft.world.level.material.PushReaction.IMMOVEABLE),
-            name,
-            mod));
+    var props=Properties.of().setId(k).strength(.8f,.8f).noLootTable().noOcclusion()
+        .pushReaction(net.minecraft.world.level.material.PushReaction.IMMOVEABLE);
+    Table block = name.equals("pudding") ? new Table(props,name,mod)
+        : new GroundGift(props.noCollision(),name,mod);
+    return Registry.register(BuiltInRegistries.BLOCK,k,block);
+  }
+
+  private static final net.minecraft.world.level.block.state.properties.IntegerProperty WRAP =
+      net.minecraft.world.level.block.state.properties.IntegerProperty.create("wrap",0,3);
+  static final class GroundGift extends Table {
+    static final net.minecraft.world.phys.shapes.VoxelShape SHAPE=Block.box(4,0,4,12,8,12);
+    GroundGift(Properties props,String name,String mod){super(props,name,mod);}
+    @Override protected void createBlockStateDefinition(
+        net.minecraft.world.level.block.state.StateDefinition.Builder<Block,BlockState> builder){
+      builder.add(WRAP);
+    }
+    @Override public BlockState getPolymerBlockState(BlockState state, PacketContext ctx){
+      return Blocks.STRUCTURE_VOID.defaultBlockState();
+    }
+    @Override protected net.minecraft.world.phys.shapes.VoxelShape getShape(BlockState state,
+        BlockGetter world, BlockPos pos, net.minecraft.world.phys.shapes.CollisionContext ctx){
+      return SHAPE;
+    }
+    @Override protected BlockState updateShape(BlockState state,LevelReader world,ScheduledTickAccess ticks,
+        BlockPos pos,Direction dir,BlockPos neighbor,BlockState adjacent,net.minecraft.util.RandomSource rng){
+      if(dir==Direction.DOWN && !supported(world,pos)) return Blocks.AIR.defaultBlockState();
+      return state;
+    }
+  }
+
+  static boolean supported(BlockGetter world,BlockPos p) {
+    var below=p.below();
+    var base=world.getBlockState(below);
+    return base.isFaceSturdy(world,below,Direction.UP) && base.getFluidState().isEmpty();
+  }
+
+  static BlockPos landing(ServerLevel l,BlockPos p) {
+    if(!l.isLoaded(p)||!l.isInsideBuildHeight(p)) return null;
+    // Never tunnel through a ceiling, fluid or container looking for a floor.
+    for(;p.getY()>l.getMinY();p=p.below()){
+      var state=l.getBlockState(p);
+      if(!state.isAir() && !state.is(Blocks.SNOW) && !state.is(Blocks.SHORT_GRASS)) return null;
+      if(supported(l,p)) return p.immutable();
+    }
+    return null;
+  }
+
+  BlockState wrapped(String color) {
+    return defaultBlockState().setValue(WRAP,Math.max(0,HolidayLoot.WRAPS.indexOf(color)));
   }
 
   static void register() {
@@ -89,9 +126,9 @@ public class Table extends Block
                   net.minecraft.world.phys.shapes.CollisionContext.empty()))
             return InteractionResult.FAIL;
           var contents = held.get(parcel);
-          if (block == box && contents == null) return InteractionResult.FAIL;
+          if (block == box && (contents == null || !supported(l,pos))) return InteractionResult.FAIL;
           var data = Ledger.get(l);
-          if (!l.setBlockAndUpdate(pos, block.defaultBlockState())) return InteractionResult.FAIL;
+          if (!l.setBlockAndUpdate(pos, block==box ? block.wrapped(contents.color()) : block.defaultBlockState())) return InteractionResult.FAIL;
           if (block == box) data.boxes.put(key(l, pos), contents);
           else data.plates.put(key(l, pos), 8);
           data.setDirty();
@@ -169,8 +206,15 @@ public class Table extends Block
   public ElementHolder createElementHolder(ServerLevel l, BlockPos pos, BlockState state) {
     var holder = new ElementHolder();
 
-    var display = new ItemDisplayElement(items.get(this==hanging?"gift":name));
-    display.setScale(new org.joml.Vector3f(.9f));
+    boolean gift=this instanceof GroundGift;
+    var model=gift ? new ItemStack(Items.PAPER) : new ItemStack(items.get(name));
+    if(gift) model.set(DataComponents.ITEM_MODEL,id("present_"+HolidayLoot.WRAPS.get(state.getValue(WRAP))));
+    var display=new ItemDisplayElement(model);
+    if(gift){
+      display.setScale(new org.joml.Vector3f(.5f));
+      display.setOffset(new Vec3(0,-.25,0));
+      display.setYaw((float)Math.floorMod(Scenery.mix(l.getSeed() ^ pos.asLong()),16)*22.5f);
+    } else display.setScale(new org.joml.Vector3f(.9f));
     holder.addElement(display);
     var hit =
         new InteractionElement(
@@ -179,8 +223,8 @@ public class Table extends Block
                 if (hand == InteractionHand.MAIN_HAND) click(p, l, pos);
               }
             });
-    hit.setWidth(1.02f);
-    hit.setHeight(1.02f);
+    hit.setWidth(gift?.56f:1.02f);
+    hit.setHeight(gift?.5f:1.02f);
     hit.setOffset(new Vec3(0, -.5, 0));
     holder.addElement(hit);
     return holder;

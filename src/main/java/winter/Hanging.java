@@ -31,21 +31,22 @@ final class Hanging extends SavedData {
           var src=c.getSource();
           var p=BlockPosArgument.getLoadedBlockPos(c,"pos");
           if(!place(src.getLevel(),p)){
-            src.sendFailure(Component.literal("Нужно свободное место под блоком и активный модуль подарков."));
+            src.sendFailure(Component.literal("Нужно свободное место над твёрдой опорой и активный модуль подарков."));
             return 0;
           }
-          src.sendSuccess(()->Component.literal("Висячий подарок размещён."),true);
+          src.sendSuccess(()->Component.literal("Наземный подарок размещён."),true);
           return 1;
         })))));
   }
 
   // No item or generic placement path can issue a claim. Even a copied block lacks a position entry.
   static boolean place(ServerLevel l,BlockPos p) {
-    if(!on("gifts") || !l.isLoaded(p) || !l.isInsideBuildHeight(p)
-        || !l.isEmptyBlock(p) || l.getBlockState(p.above()).isAir()
-        || !l.getBlockState(p.above()).getFluidState().isEmpty()) return false;
+    if(!on("gifts")) return false;
+    p=Table.landing(l,p);
+    if(p==null) return false;
     var state=of(l);
-    if(!l.setBlock(p,Table.hanging.defaultBlockState(),Block.UPDATE_CLIENTS)) return false;
+    var color=HolidayLoot.WRAPS.get(l.getRandom().nextInt(4));
+    if(!l.setBlock(p,Table.hanging.wrapped(color),Block.UPDATE_CLIENTS)) return false;
     state.positions.add(p.asLong());
     state.setDirty();
     return true;
@@ -71,7 +72,7 @@ final class Hanging extends SavedData {
       level.playSound(null,pos,SoundEvents.FIREWORK_ROCKET_BLAST,SoundSource.BLOCKS,1f,1f);
       if(cfg.announce_hanging_jackpot)
         level.getServer().getPlayerList().broadcastSystemMessage(
-            Component.literal("★ "+player.getGameProfile().name()+" выбил незеритовый слиток из висячего подарка!").withColor(0xFFD43B),false);
+            Component.literal("★ "+player.getGameProfile().name()+" выбил незеритовый слиток из новогоднего подарка!").withColor(0xFFD43B),false);
     }
     if(PerformanceGuard.allow(player.tickCount))
       level.sendParticles(jackpot?ParticleTypes.WAX_ON:ParticleTypes.FIREWORK,

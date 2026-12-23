@@ -631,11 +631,25 @@ public class Smoke {
       for(String kind:List.of("cabin","sleigh","gingerbread","viking")){
         var items=kind.equals("cabin")?Scenery.cabinContents(l,rng):Landmarks.Builder.contents(l,kind,rng);
         if(items.size()>27 || items.size()<4)throw new AssertionError("slot count "+kind);
+        var filler=switch(kind){
+          case "cabin"->Set.of(Items.PAPER,Items.STRING,Items.SNOWBALL,Items.STICK,Items.SPRUCE_PLANKS,Scenery.vanillaBlock("white_wool").asItem(),Scenery.RED_WOOL.asItem(),Items.GLASS_BOTTLE);
+          case "sleigh"->Set.of(Items.SNOWBALL,Items.STRING,Items.STICK,Items.PAPER,Items.COAL);
+          case "viking"->Set.of(Items.BONE,Items.COAL,Items.FLINT,Items.STICK,Items.SPRUCE_PLANKS,Items.STRING,Items.FEATHER,Items.BOWL);
+          default->Set.of(Items.WHEAT,Items.SUGAR,Items.EGG,Items.BOWL,Items.GLASS_BOTTLE,Items.PAPER,Items.STICK);
+        };
+        long junk=items.stream().filter(s->filler.contains(s.getItem())).count();
+        if(kind.equals("sleigh")?(junk<1||junk>2):(junk<2||junk>4))throw new AssertionError("filler "+kind);
+        if(items.stream().noneMatch(s->switch(kind){
+          case "cabin"->s.is(Items.DIAMOND)&&s.getCount()>=4&&s.getCount()<=8;
+          case "sleigh"->s.is(Items.GOLDEN_APPLE);
+          case "viking"->s.is(Items.IRON_AXE);
+          default->Set.of(Items.EMERALD,Items.DIAMOND,Items.GOLD_INGOT,Items.GOLDEN_APPLE,Items.ENCHANTED_GOLDEN_APPLE,Items.ENCHANTED_BOOK).contains(s.getItem());
+        }))throw new AssertionError("treasure "+kind);
         int boxes=0;
         for(var item:items) {
           if(item.isEmpty() || item.getCount()>item.getMaxStackSize())throw new AssertionError(item);
-          if(item.is(Items.EMERALD_BLOCK) && item.getCount()==2) emerald++;
-          if(item.is(Items.DIAMOND_SWORD)) swords++;
+          if(kind.equals("cabin") && item.is(Items.EMERALD_BLOCK) && item.getCount()>=2 && item.getCount()<=3) emerald++;
+          if(item.is(Items.DIAMOND_SWORD)||item.is(Items.DIAMOND_AXE)) swords++;
           if(item.is(Items.DIAMOND_BOOTS)||item.is(Items.DIAMOND_HELMET)
             ||item.is(Items.DIAMOND_CHESTPLATE)||item.is(Items.DIAMOND_LEGGINGS))armor++;
           if(item.is(Winter.items.get("gift"))) {
@@ -643,12 +657,14 @@ public class Smoke {
             if(item.get(Winter.parcel)==null)throw new AssertionError("empty box");
           }
         }
+        if(kind.equals("gingerbread")&&boxes!=1)throw new AssertionError("bakery present");
         if((kind.equals("cabin")||kind.equals("sleigh")) && (boxes<1 || boxes>2))throw new AssertionError("box count");
       }
       var extra=new ArrayList<ItemStack>();
       gen.viking(extra);
       gen.cabin(extra);
       gen.gingerbread(extra);
+      gen.road(extra);
       for(var pool:List.of(HolidayLoot.Pool.CABIN,HolidayLoot.Pool.SLEIGH,HolidayLoot.Pool.RESERVE)){
         var parcel=gen.present(pool);
         if(!parcel.to().isEmpty()||!parcel.from().equals("Санта")||parcel.unlock()!=0||parcel.note().isBlank()
@@ -681,8 +697,8 @@ public class Smoke {
       var drops=gen.hanging();
       if(drops.size()==1 && drops.getFirst().is(Items.NETHERITE_INGOT))ingots++;
     }
-    if(ingots<850||ingots>1150||Math.abs(emerald-1200)>150||Math.abs(swords-3000)>200
-        ||Math.abs(armor-1500)>180)throw new AssertionError("rates "+ingots+" "+emerald+" "+swords+" "+armor);
+    if(ingots<850||ingots>1150||Math.abs(emerald-2000)>150||Math.abs(swords-2250)>200
+        ||Math.abs(armor-2250)>180)throw new AssertionError("rates "+ingots+" "+emerald+" "+swords+" "+armor);
     for(var pool:HolidayLoot.Pool.values()){
       int[] samples=hist.get(pool);
       int total=Arrays.stream(samples).sum();
@@ -702,12 +718,16 @@ public class Smoke {
 
   private static void hangingCheck(GameTestHelper h,net.minecraft.server.level.ServerPlayer player,BlockPos pos){
     var l=h.getLevel();
-    l.setBlock(pos.above(),Blocks.SPRUCE_LOG.defaultBlockState(),2);
+    l.setBlock(pos.below(),Blocks.SPRUCE_LOG.defaultBlockState(),2);
+    l.setBlock(pos,Blocks.SNOW.defaultBlockState(),2);
+    if(!pos.equals(Table.landing(l,pos.above(4))))throw new AssertionError("floating present");
+    l.setBlock(pos.east(),Blocks.SPRUCE_SLAB.defaultBlockState(),2);
+    if(Hanging.place(l,pos.east().above()))throw new AssertionError("partial support");
     player.setPos(pos.getX()+.5,pos.getY(),pos.getZ()+1.5);
     var region=new net.minecraft.world.phys.AABB(pos).inflate(1.0);
     java.util.function.IntSupplier drops=()->l.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,region).size();
     int start=drops.getAsInt();
-    if(!Hanging.place(l,pos))throw new AssertionError("spawn hanging");
+    if(!Hanging.place(l,pos.above(3)) || !Table.supported(l,pos))throw new AssertionError("spawn gift");
     Table.hanging.click(player,l,pos);
     int once=drops.getAsInt();
     if(once<=start || !l.isEmptyBlock(pos))throw new AssertionError("empty hanging");
@@ -722,7 +742,16 @@ public class Smoke {
     Table.hanging.click(player,l,pos);
     if(drops.getAsInt()!=once || Hanging.of(l).positions.contains(pos.asLong()))throw new AssertionError("stale claim");
     l.removeBlock(pos,false);
-    System.out.println("HANGING_ONCE_OK");
+    if(!Hanging.place(l,pos))throw new AssertionError("support test");
+    l.removeBlock(pos.below(),false);
+    if(!l.isEmptyBlock(pos)||Hanging.of(l).positions.contains(pos.asLong()))throw new AssertionError("floating after break");
+    l.setBlock(pos.above(5).offset(-1,0,1),Blocks.STONE.defaultBlockState(),2);
+    Scenery.buildTree(l,pos.above(7));
+    var treeGift=Table.landing(l,pos.above(7).offset(-1,1,1));
+    var under=pos.above(7).offset(-1,1,1);
+    while(under.getY()>l.getMinY()&&l.isEmptyBlock(under))under=under.below();
+    if(treeGift!=null || !l.getBlockState(under).is(Table.hanging)||!Table.supported(l,under))throw new AssertionError("tree gift");
+    System.out.println("GROUND_GIFT_ONCE_OK");
   }
 
   @GameTest
@@ -740,15 +769,15 @@ public class Smoke {
       };
       var prize=Scenery.santaTreasure(rng);
       if(!prize.isEmpty()) santa++;
-      if(prize.is(Items.EMERALD_BLOCK) && prize.getCount()==2) blocks++;
+      if(prize.is(Items.EMERALD_BLOCK) && prize.getCount()>=2 && prize.getCount()<=3) blocks++;
       else if(!prize.isEmpty() && !prize.is(Items.ANCIENT_DEBRIS) && !prize.is(Items.ENCHANTED_GOLDEN_APPLE))
         throw new IllegalStateException("Santa rare pool");
       var rare=Landmarks.vikingTreasure(l,rng);
       if(rare.isEmpty()) continue;
       viking++;
-      boolean sword=rare.is(Items.DIAMOND_SWORD);
+      boolean sword=rare.is(Items.DIAMOND_SWORD)||rare.is(Items.DIAMOND_AXE);
       if(sword) swords++;
-      else if(!List.of(Items.DIAMOND_BOOTS,Items.DIAMOND_LEGGINGS,Items.DIAMOND_HELMET,Items.DIAMOND_CHESTPLATE).contains(rare.getItem()))
+      else if(!List.of(Items.DIAMOND_BOOTS,Items.DIAMOND_HELMET).contains(rare.getItem()))
         throw new IllegalStateException("non-diamond gear");
       var enchants=rare.getEnchantments();
       if(enchants.size()!=2) throw new IllegalStateException("expected two distinct enchants");
@@ -759,16 +788,16 @@ public class Smoke {
         for(int j=0;j<4;j++) {
           int n=enchants.getLevel(ench.getOrThrow(keys.get(j)));
           if(n==0) continue;
-          if(n<(j==0?3:1) || n>(j==0?4:j==1?2:3)) throw new IllegalStateException("bad sword levels");
+          if(n<(j==0?3:j==1?1:2) || n>(j==0?4:j==1?2:3)) throw new IllegalStateException("bad sword levels");
           mask|=1<<j;
         }
         if(Integer.bitCount(mask)!=2) throw new IllegalStateException("wrong sword pair");
         pairs.add(mask);
-      } else if(enchants.getLevel(ench.getOrThrow(Enchantments.PROTECTION))!=4 ||
-          enchants.getLevel(ench.getOrThrow(Enchantments.UNBREAKING))!=3)
+      } else if(!Set.of(2,3).contains(enchants.getLevel(ench.getOrThrow(Enchantments.PROTECTION))) ||
+          enchants.getLevel(ench.getOrThrow(Enchantments.UNBREAKING))!=2)
         throw new IllegalStateException("bad armor");
     }
-    if(santa!=1200 || blocks!=1200 || viking!=4500 || swords!=3000 || pairs.size()!=6)
+    if(santa!=2000 || blocks!=2000 || viking!=4500 || swords!=2300 || pairs.size()!=6)
       throw new IllegalStateException("rare chance or sword diversity");
     System.out.println("TREASURE_PASS santa="+santa+" viking="+viking+" pairs="+pairs.size());
     h.succeed();
@@ -786,9 +815,10 @@ public class Smoke {
     var santa = new BlockPos(cp.getMinBlockX()+8,72,cp.getMinBlockZ()+8);
     Scenery.buildCabin(l,santa,321);
     Scenery.Cabins.of(l).record(chunk,santa);
+    for(int x:new int[]{-3,2})if(!Table.supported(l,santa.offset(x,1,-2)))throw new AssertionError("Santa support");
     var santaChest=(net.minecraft.world.Container)l.getBlockEntity(santa.offset(2,1,4));
     int diamonds=santaChest.countItem(Items.DIAMOND);
-    if(diamonds<3 || diamonds>6 || santaChest.countItem(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE)>0)
+    if(diamonds<4 || diamonds>8 || santaChest.countItem(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE)>0)
       throw new IllegalStateException("Santa chest");
     player.setPos(santa.getX()+.5,santa.getY()+1,santa.getZ()+.5);
     Landmarks.visit(l,player);
@@ -824,7 +854,7 @@ public class Smoke {
       if(kind.equals("viking")) {
         int fish=chest.countItem(Items.COOKED_COD)+chest.countItem(Items.COOKED_SALMON);
         int iron=chest.countItem(Items.IRON_INGOT);
-        if(fish<4 || fish>8 || iron<5 || iron>12 || chest.countItem(Items.IRON_AXE)!=1)
+        if(fish<5 || fish>10 || iron<8 || iron>16 || chest.countItem(Items.IRON_AXE)!=1)
           throw new IllegalStateException("viking supplies");
         for(int slot=0;slot<27;slot++) {
           var item=chest.getItem(slot);
@@ -840,6 +870,7 @@ public class Smoke {
       if(!player.getAdvancements().getOrStartProgress(adv).isDone())
         throw new IllegalStateException("discovery "+kind);
       if(kind.equals("sleigh")) {
+        for(int x:new int[]{-1,1})if(!Table.supported(l,p.offset(x,4,3)) || !l.getBlockState(p.offset(x,4,3)).is(Table.box))throw new AssertionError("sleigh support");
         var gift=p.offset(1,4,3);
         var key=Table.key(l,gift);
         var ledger=Ledger.get(l);
@@ -1036,6 +1067,8 @@ public class Smoke {
     var packPath = java.nio.file.Path.of("pack.zip").toAbsolutePath();
     eu.pb4.polymer.resourcepack.api.PolymerResourcePackUtils.getInstance().build(packPath);
     try (var zip = new java.util.zip.ZipFile(packPath.toFile())) {
+      for(String color:HolidayLoot.WRAPS) for(String dir:List.of("items","models/item"))
+        if(zip.getEntry("assets/festive_winter/"+dir+"/present_"+color+".json")==null)throw new AssertionError(color);
       for (String id : List.of("red", "blue", "green", "gold", "gift", "mandarin", "cocoa", "gingerbread", "candy", "pudding", "guide_book")) {
         if (zip.getEntry("assets/festive_winter/items/" + id + ".json") == null
             || zip.getEntry("assets/festive_winter/models/item/" + id + ".json") == null

@@ -239,24 +239,24 @@ final class Landmarks extends SavedData {
     int rareRoll=rng.nextInt(100);
     if (rareRoll>=45) return ItemStack.EMPTY;
     Item[] armor = {
-      Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS
+      Items.DIAMOND_HELMET, Items.DIAMOND_BOOTS
     };
-    boolean sword = rareRoll<30;
-    var stack = new ItemStack(sword ? Items.DIAMOND_SWORD : armor[rng.nextInt(armor.length)]);
+    boolean weapon = rng.nextBoolean();
+    var stack = new ItemStack(weapon ? (rng.nextBoolean()?Items.DIAMOND_SWORD:Items.DIAMOND_AXE) : armor[rng.nextInt(armor.length)]);
     var ench = l.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
-    if (sword) {
+    if (weapon) {
       // Draw two different entries without replacement. All six pairs are equally likely.
       var pool = new ArrayList<>(List.of(Enchantments.SHARPNESS, Enchantments.FIRE_ASPECT,
           Enchantments.UNBREAKING, Enchantments.SWEEPING_EDGE));
       for (int i = 0; i < 2; i++) {
         var key = pool.remove(rng.nextInt(pool.size()));
         int level = key.equals(Enchantments.SHARPNESS) ? 3 + rng.nextInt(2)
-            : 1 + rng.nextInt(key.equals(Enchantments.FIRE_ASPECT) ? 2 : 3);
+            : (key.equals(Enchantments.FIRE_ASPECT) ? 1 : 2) + rng.nextInt(2);
         stack.enchant(ench.getOrThrow(key), level);
       }
     } else {
-      stack.enchant(ench.getOrThrow(Enchantments.PROTECTION), 4);
-      stack.enchant(ench.getOrThrow(Enchantments.UNBREAKING), 3);
+      stack.enchant(ench.getOrThrow(Enchantments.PROTECTION), 2+rng.nextInt(2));
+      stack.enchant(ench.getOrThrow(Enchantments.UNBREAKING), 2);
     }
     return stack;
   }
@@ -549,8 +549,9 @@ final class Landmarks extends SavedData {
       switch (kind) {
         case "sleigh" -> {
           pools.boxes(contents,HolidayLoot.Pool.SLEIGH);
+          pools.road(contents);
           contents.add(new ItemStack(Items.GOLDEN_APPLE));
-          contents.add(new ItemStack(Items.EMERALD, 1 + rng.nextInt(4)));
+          contents.add(new ItemStack(Items.EMERALD, 3 + rng.nextInt(5)));
           contents.add(new ItemStack(Items.SADDLE));
           contents.add(new ItemStack(Items.CARROT, 3 + rng.nextInt(8)));
           if (rng.nextInt(4) == 0) contents.add(new ItemStack(Items.GOLDEN_HORSE_ARMOR));
@@ -564,10 +565,10 @@ final class Landmarks extends SavedData {
           axe.enchant(level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT)
               .getOrThrow(Enchantments.SHARPNESS), 4);
           contents.add(axe);
-          contents.add(new ItemStack(Items.IRON_INGOT, 5 + rng.nextInt(8)));
+          contents.add(new ItemStack(Items.IRON_INGOT, 8 + rng.nextInt(9)));
           contents.add(new ItemStack(rng.nextBoolean() ? Items.COOKED_SALMON : Items.COOKED_COD,
-              4 + rng.nextInt(5)));
-          contents.add(new ItemStack(Items.LEATHER, 2 + rng.nextInt(4)));
+              5 + rng.nextInt(6)));
+          contents.add(new ItemStack(Items.LEATHER, 4 + rng.nextInt(5)));
           if (rng.nextBoolean()) contents.add(new ItemStack(Items.FISHING_ROD));
           contents.add(new ItemStack(Items.SHIELD));
           contents.add(new ItemStack(Items.IRON_SPEAR));

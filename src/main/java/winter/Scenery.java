@@ -934,7 +934,7 @@ final class Scenery {
     }
 
     // 2. Guaranteed valuable ores & gems
-    loot.add(new ItemStack(Items.DIAMOND, 3 + rng.nextInt(4)));
+    loot.add(new ItemStack(Items.DIAMOND, 4 + rng.nextInt(5)));
     loot.add(new ItemStack(Items.EMERALD, 3 + rng.nextInt(7)));
     loot.add(new ItemStack(Items.GOLD_INGOT, 4 + rng.nextInt(7)));
     loot.add(new ItemStack(Items.EXPERIENCE_BOTTLE, 4 + rng.nextInt(9)));
@@ -968,7 +968,7 @@ final class Scenery {
   }
 
   static ItemStack santaTreasure(Random rng) {
-    if(rng.nextInt(100)<12) return new ItemStack(Items.EMERALD_BLOCK,2);
+    if(rng.nextInt(100)<20) return new ItemStack(Items.EMERALD_BLOCK,2+rng.nextInt(2));
     return ItemStack.EMPTY;
   }
 

@@ -99,12 +99,14 @@ record Parcel(String from, String to, String note, long unlock, List<ItemStack> 
 
 class Gifts {
   static void santaBox(ServerLevel l, BlockPos p, long seed,HolidayLoot.Pool pool) {
-    if (!on("gifts") || !l.isEmptyBlock(p)) return;
+    if (!on("gifts")) return;
+    p=Table.landing(l,p);
+    if(p==null) return;
     var ledger = Ledger.get(l);
     var key = Table.key(l,p);
     if (ledger.boxes.containsKey(key)) return;
     var present = new HolidayLoot(l,new Random(Scenery.mix(seed))).present(pool);
-    if (l.setBlock(p,Table.box.defaultBlockState(),Block.UPDATE_CLIENTS)) {
+    if (l.setBlock(p,Table.box.wrapped(present.color()),Block.UPDATE_CLIENTS)) {
       ledger.boxes.put(key,present);
       ledger.setDirty();
     }

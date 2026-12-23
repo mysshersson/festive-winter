@@ -19,11 +19,13 @@ import net.minecraft.world.item.enchantment.*;
 // A short-lived roll context. No player polling, scheduled tasks or shared mutable loot.
 class HolidayLoot {
   enum Pool {
-    FEAST(30,25,25,20), NORTH(25,20,20,20,15), TROPHY(40,35,25),
-    WORKSHOP(30,30,20,20), UTILITY(25,25,25,15,10), COMFORT(30,25,20,18,7),
-    SWEETS(30,25,20,15,10), PANTRY(30,20,20,20,10), WARM(35,25,20,20),
+    FEAST(30,25,25,20), NORTH(25,20,20,20,15), TROPHY(35,35,30),
+    WORKSHOP(30,30,20,20), UTILITY(25,25,20,15,15), COMFORT(25,25,20,15,10,5),
+    SWEETS(30,25,20,15,10), PANTRY(30,20,20,15,15), CACHE(30,25,20,12,10,3),
+    HALL_FILL(25,20,15,15,15,10), CABIN_FILL(25,20,20,15,10,10),
+    BAKERY_FILL(25,20,20,15,10,10), ROAD(20,20,20,20,20),
     SLEIGH(22,18,16,14,12,10,8), CABIN(20,18,16,15,13,10,8), RESERVE(30,25,20,15,10),
-    HANGING(200,150,100,100,100,90,80,50,40,30,20,15,15,10);
+    HANGING(180,140,100,100,90,90,80,70,50,35,25,15,15,10);
     final int[] weights;
     final int total;
     Pool(int... weights) {
@@ -82,10 +84,10 @@ class HolidayLoot {
   private ItemStack boots(){return rng.nextBoolean()?enchant(LEATHER_BOOTS,FEATHER_FALLING,2):enchant(LEATHER_BOOTS,FROST_WALKER,1);}
   private ItemStack winterBook(){
     return switch(rng.nextInt(4)){
-      case 0->book(FEATHER_FALLING,3);
+      case 0->book(FEATHER_FALLING,4);
       case 1->book(FROST_WALKER,2);
       case 2->book(UNBREAKING,3);
-      default->book(EFFICIENCY,3);
+      default->book(EFFICIENCY,4);
     };
   }
   private ItemStack horn(){
@@ -97,76 +99,128 @@ class HolidayLoot {
 
   void viking(List<ItemStack> out){
     for(int n=count(2,3);n>0;n--) out.add(switch(roll(Pool.FEAST)){
-      case 0->stack(HONEY_BOTTLE,2,4);
-      case 1->stack(HONEYCOMB,2,5);
-      case 2->stack(SWEET_BERRIES,4,8);
+      case 0->stack(HONEY_BOTTLE,2,5);
+      case 1->stack(HONEYCOMB,3,6);
+      case 2->stack(SWEET_BERRIES,6,12);
       default->stack(BARREL,1,2);
     });
-    for(int n=count(1,2);n>0;n--) out.add(switch(roll(Pool.NORTH)){
-      case 0->horn();
-      case 1->boots();
-      case 2->enchant(SHIELD,UNBREAKING,count(1,2));
-      case 3->stack(GOLD_INGOT,3,6);
-      default->new ItemStack(rng.nextBoolean()?COMPASS:SPYGLASS);
-    });
-    if(chance(18)) switch(roll(Pool.TROPHY)){
+    for(int n=0;n<2;n++) switch(roll(Pool.NORTH)){
+      case 0->out.add(stack(GOLD_INGOT,4,8));
+      case 1->out.add(horn());
+      case 2->{
+        var boots=rng.nextBoolean()?LEATHER_BOOTS:IRON_BOOTS;
+        out.add(rng.nextBoolean()?enchant(boots,FROST_WALKER,1):enchant(boots,FEATHER_FALLING,count(2,3)));
+      }
+      case 3->out.add(enchant(SHIELD,UNBREAKING,count(2,3)));
+      default->{out.add(currency(3,6));out.add(new ItemStack(rng.nextBoolean()?COMPASS:SPYGLASS));}
+    }
+    if(chance(25)) switch(roll(Pool.TROPHY)){
       case 0->{
         out.add(new ItemStack(CROSSBOW));
         var arrows=PotionContents.createItemStack(TIPPED_ARROW,Potions.SLOWNESS);
-        arrows.setCount(count(4,8));
+        arrows.setCount(count(6,12));
         out.add(arrows);
       }
       case 1->out.add(trim(false));
-      default->out.add(rng.nextBoolean()?book(LOYALTY,count(2,3)):book(CHANNELING,1));
+      default->out.add(switch(rng.nextInt(4)){
+        case 0->book(LOYALTY,3);
+        case 1->book(CHANNELING,1);
+        case 2->book(SHARPNESS,4);
+        default->book(PROTECTION,3);
+      });
     }
+    for(int n=count(2,4);n>0;n--) out.add(switch(roll(Pool.HALL_FILL)){
+      case 0->stack(BONE,2,5);
+      case 1->stack(COAL,3,7);
+      case 2->stack(FLINT,2,4);
+      case 3->stack(rng.nextBoolean()?STICK:SPRUCE_PLANKS,4,8);
+      case 4->stack(rng.nextBoolean()?STRING:FEATHER,2,5);
+      default->stack(BOWL,1,3);
+    });
   }
 
   void cabin(List<ItemStack> out){
     for(int n=count(2,3);n>0;n--) out.add(switch(roll(Pool.WORKSHOP)){
-      case 0->paper(3,6);
-      case 1->currency(4,10);
-      case 2->custom("mandarin",3,6);
-      default->drink(1,2);
+      case 0->paper(4,8);
+      case 1->currency(6,12);
+      case 2->custom("mandarin",4,8);
+      default->drink(2,3);
     });
-    for(int n=count(1,2);n>0;n--) out.add(switch(roll(Pool.UTILITY)){
-      case 0->stack(NAME_TAG,1,2);
-      case 1->rng.nextBoolean()?new ItemStack(SADDLE):new ItemStack(LEAD,2);
-      case 2->fireworks(4,8);
-      case 3->stack(rng.nextBoolean()?LANTERN:SOUL_LANTERN,2,4);
+    for(int n=0;n<2;n++) out.add(switch(roll(Pool.UTILITY)){
+      case 0->stack(NAME_TAG,1,3);
+      case 1->rng.nextBoolean()?new ItemStack(SADDLE):stack(LEAD,2,3);
+      case 2->fireworks(6,12);
+      case 3->stack(rng.nextBoolean()?LANTERN:SOUL_LANTERN,3,6);
       default->rng.nextBoolean()?disc():new ItemStack(BELL);
     });
-    if(chance(25)) out.add(switch(roll(Pool.COMFORT)){
+    if(chance(32)) out.add(switch(roll(Pool.COMFORT)){
       case 0->book(FROST_WALKER,2);
-      case 1->book(EFFICIENCY,3);
-      case 2->book(FORTUNE,count(1,2));
-      case 3->book(FEATHER_FALLING,3);
-      default->book(MENDING,1);
+      case 1->book(EFFICIENCY,4);
+      case 2->book(FORTUNE,2);
+      case 3->book(FEATHER_FALLING,4);
+      case 4->book(MENDING,1);
+      default->new ItemStack(ENCHANTED_GOLDEN_APPLE);
+    });
+    for(int n=count(2,4);n>0;n--) out.add(switch(roll(Pool.CABIN_FILL)){
+      case 0->stack(PAPER,3,8);
+      case 1->stack(STRING,2,6);
+      case 2->stack(SNOWBALL,4,10);
+      case 3->stack(rng.nextBoolean()?STICK:SPRUCE_PLANKS,4,8);
+      case 4->stack(rng.nextBoolean()?Scenery.vanillaBlock("white_wool").asItem():Scenery.RED_WOOL.asItem(),2,4);
+      default->stack(GLASS_BOTTLE,2,4);
     });
     boxes(out,Pool.CABIN);
   }
 
   void gingerbread(List<ItemStack> out){
+    if(on("gifts")) out.add(present(Pool.SLEIGH).wrap());
+    for(int n=count(1,2);n>0;n--) out.add(switch(roll(Pool.CACHE)){
+      case 0->currency(5,10);
+      case 1->stack(GOLD_INGOT,5,10);
+      case 2->stack(DIAMOND,2,4);
+      case 3->stack(GOLDEN_APPLE,1,2);
+      case 4->switch(rng.nextInt(4)){
+        case 0->book(FORTUNE,2);
+        case 1->book(EFFICIENCY,4);
+        case 2->book(LOOTING,2);
+        default->book(UNBREAKING,3);
+      };
+      default->new ItemStack(ENCHANTED_GOLDEN_APPLE);
+    });
     for(int n=count(2,3);n>0;n--) out.add(switch(roll(Pool.SWEETS)){
-      case 0->custom("gingerbread",3,6);
-      case 1->custom("candy",2,4);
-      case 2->custom("mandarin",2,5);
-      case 3->drink(1,2);
-      default->custom("pudding",1,1);
+      case 0->custom("gingerbread",4,8);
+      case 1->custom("candy",3,6);
+      case 2->custom("mandarin",3,6);
+      case 3->drink(2,3);
+      default->custom("pudding",1,2);
     });
-    for(int n=count(2,3);n>0;n--) out.add(switch(roll(Pool.PANTRY)){
-      case 0->stack(COCOA_BEANS,4,10);
-      case 1->stack(SUGAR,4,8);
-      case 2->stack(rng.nextBoolean()?HONEY_BOTTLE:HONEYCOMB,2,4);
-      case 3->rng.nextBoolean()?stack(COOKIE,4,8):stack(PUMPKIN_PIE,1,2);
-      default->new ItemStack(CAKE);
-    });
-    if(chance(40)) switch(roll(Pool.WARM)){
-      case 0->out.add(stack(GOLDEN_CARROT,3,6));
-      case 1->out.add(candles(3,6));
-      case 2->out.add(new ItemStack(GOLDEN_APPLE));
-      default->{out.add(stack(JUNGLE_SAPLING,1,2));out.add(stack(rng.nextBoolean()?BAMBOO:SUGAR_CANE,2,4));}
+    for(int n=count(2,3);n>0;n--) switch(roll(Pool.PANTRY)){
+      case 0->out.add(stack(COCOA_BEANS,6,12));
+      case 1->out.add(stack(rng.nextBoolean()?HONEY_BOTTLE:HONEYCOMB,3,5));
+      case 2->out.add(stack(GOLDEN_CARROT,4,8));
+      case 3->{out.add(stack(JUNGLE_SAPLING,1,2));out.add(stack(rng.nextBoolean()?BAMBOO:SUGAR_CANE,3,6));}
+      default->out.add(rng.nextBoolean()?stack(PUMPKIN_PIE,2,3):new ItemStack(CAKE));
     }
+    for(int n=count(2,4);n>0;n--) out.add(switch(roll(Pool.BAKERY_FILL)){
+      case 0->stack(WHEAT,3,8);
+      case 1->stack(SUGAR,3,7);
+      case 2->stack(EGG,2,5);
+      case 3->stack(BOWL,1,3);
+      case 4->stack(GLASS_BOTTLE,2,4);
+      default->stack(rng.nextBoolean()?PAPER:STICK,3,6);
+    });
   }
+
+  void road(List<ItemStack> out){
+    for(int n=count(1,2);n>0;n--) out.add(stack(switch(roll(Pool.ROAD)){
+      case 0->SNOWBALL;
+      case 1->STRING;
+      case 2->STICK;
+      case 3->PAPER;
+      default->COAL;
+    },2,5));
+  }
+
   void boxes(List<ItemStack> out,Pool pool){
     if (!on("gifts")) return;
     for(int n=count(1,2);n>0;n--) out.add(present(pool).wrap());
@@ -178,35 +232,37 @@ class HolidayLoot {
     switch(pool){
       case SLEIGH -> {
         switch(roll(pool)){
-          case 0->Collections.addAll(contents,custom("mandarin",2,4),custom("candy",2,3),custom("gingerbread",2,2));
-          case 1->Collections.addAll(contents,drink(1,2),custom("mandarin",2,3));
-          case 2->Collections.addAll(contents,currency(4,8),stack(EMERALD,2,4),paper(2,2));
-          case 3->Collections.addAll(contents,boots(),drink(1,1),stack(LANTERN,4,6));
-          case 4->Collections.addAll(contents,fireworks(6,12),candles(3,4),custom(pick(FOOD),1,2));
-          case 5->Collections.addAll(contents,stack(IRON_INGOT,4,8),stack(GOLD_INGOT,3,5),stack(COAL,8,12));
+          case 0->Collections.addAll(contents,custom("mandarin",3,5),custom("candy",3,4),custom("gingerbread",2,3));
+          case 1->Collections.addAll(contents,drink(2,3),custom("mandarin",3,4));
+          case 2->Collections.addAll(contents,currency(6,12),paper(2,3),custom("candy",2,3));
+          case 3->Collections.addAll(contents,boots(),drink(1,2),stack(LANTERN,5,8));
+          case 4->Collections.addAll(contents,fireworks(8,15),candles(4,5),custom(pick(FOOD),1,2));
+          case 5->Collections.addAll(contents,stack(IRON_INGOT,6,10),stack(GOLD_INGOT,6,10),stack(COAL,10,15));
           default->{
             wish="В следующем году веди себя лучше";
-            Collections.addAll(contents,stack(COAL,6,8),new ItemStack(STICK));
+            Collections.addAll(contents,stack(COAL,8,10),new ItemStack(STICK));
             if(chance(15)) contents.add(new ItemStack(DIAMOND));
           }
         }
       }
       case CABIN -> {
         switch(roll(pool)){
-          case 0->Collections.addAll(contents,stack(DIAMOND,2,4),stack(GOLD_INGOT,4,6),
-              chance(15)?new ItemStack(EMERALD_BLOCK):stack(AMETHYST_SHARD,4,8));
-          case 1->Collections.addAll(contents,custom("pudding",1,1),drink(2,2),new ItemStack(GOLDEN_APPLE));
-          case 2->Collections.addAll(contents,stack(pick(List.of(CHERRY_SAPLING,JUNGLE_SAPLING,ACACIA_SAPLING)),1,2),
-              stack(COCOA_BEANS,4,6),stack(rng.nextBoolean()?CACTUS:BAMBOO,2,4));
-          case 3->Collections.addAll(contents,new ItemStack(chance(20)?DIAMOND_HORSE_ARMOR:SADDLE),new ItemStack(NAME_TAG),stack(GOLDEN_CARROT,2,4));
-          case 4->Collections.addAll(contents,switch(rng.nextInt(4)){
+          case 0->Collections.addAll(contents,stack(DIAMOND,3,5),stack(GOLD_INGOT,6,10),
+              chance(15)?new ItemStack(EMERALD_BLOCK):stack(AMETHYST_SHARD,5,10));
+          case 1->Collections.addAll(contents,custom("pudding",1,2),drink(2,3),new ItemStack(GOLDEN_APPLE));
+          case 2->Collections.addAll(contents,stack(pick(List.of(CHERRY_SAPLING,JUNGLE_SAPLING,ACACIA_SAPLING)),1,3),
+              stack(COCOA_BEANS,5,8),stack(rng.nextBoolean()?CACTUS:BAMBOO,3,5));
+          case 3->Collections.addAll(contents,new ItemStack(chance(20)?DIAMOND_HORSE_ARMOR:SADDLE),new ItemStack(NAME_TAG),stack(GOLDEN_CARROT,3,5));
+          case 4->Collections.addAll(contents,switch(rng.nextInt(6)){
             case 0->book(FROST_WALKER,2);
-            case 1->book(EFFICIENCY,3);
-            case 2->book(FORTUNE,2);
+            case 1->book(EFFICIENCY,4);
+            case 2->book(FORTUNE,count(2,3));
+            case 3->book(PROTECTION,count(3,4));
+            case 4->book(FEATHER_FALLING,count(3,4));
             default->book(SILK_TOUCH,1);
-          },stack(EXPERIENCE_BOTTLE,6,10),drink(1,1));
-          case 5->Collections.addAll(contents,currency(10,16),paper(4,6),custom(pick(FOOD),1,2));
-          default->Collections.addAll(contents,disc(),trim(true),fireworks(6,6));
+          },stack(EXPERIENCE_BOTTLE,8,14),drink(1,1));
+          case 5->Collections.addAll(contents,currency(12,20),paper(5,8),custom(pick(FOOD),1,2));
+          default->Collections.addAll(contents,disc(),trim(true),fireworks(8,8));
         }
       }
       case RESERVE -> {
@@ -214,12 +270,12 @@ class HolidayLoot {
           case 0->{
             var basket=new ArrayList<>(FOOD);
             Collections.shuffle(basket,rng);
-            for(String key:basket.subList(0,3)) contents.add(custom(key,1,1));
+            for(String key:basket.subList(0,3)) contents.add(custom(key,1,2));
           }
-          case 1->Collections.addAll(contents,stack(DIAMOND,1,2),stack(GOLDEN_CARROT,4,6),stack(NAME_TAG,1,2));
-          case 2->Collections.addAll(contents,new ItemStack(GOLDEN_APPLE),fireworks(6,10),paper(3,3));
-          case 3->Collections.addAll(contents,winterBook(),new ItemStack(EXPERIENCE_BOTTLE,6));
-          default->Collections.addAll(contents,currency(12,20),drink(1,1),new ItemStack(EMERALD,2));
+          case 1->Collections.addAll(contents,stack(DIAMOND,2,3),stack(GOLDEN_CARROT,5,8),stack(NAME_TAG,1,3));
+          case 2->Collections.addAll(contents,new ItemStack(GOLDEN_APPLE),fireworks(8,13),paper(4,4));
+          case 3->Collections.addAll(contents,winterBook(),stack(EXPERIENCE_BOTTLE,8,14));
+          default->Collections.addAll(contents,currency(16,25),drink(1,2),paper(2,3));
         }
       }
       default->throw new IllegalArgumentException(pool.name());
@@ -229,18 +285,18 @@ class HolidayLoot {
 
   List<ItemStack> hanging(){
     return switch(roll(Pool.HANGING)){
-      case 0->List.of(sweet(2,4));
-      case 1->List.of(currency(2,5),paper(1,2));
-      case 2->List.of(fireworks(4,8),candles(2,3));
-      case 3->List.of(rng.nextBoolean()?stack(IRON_INGOT,3,6):stack(COAL,6,10));
-      case 4->List.of(drink(1,2));
-      case 5->List.of(rng.nextBoolean()?stack(GOLD_INGOT,3,6):stack(GOLDEN_CARROT,2,4));
-      case 6->List.of(stack(EXPERIENCE_BOTTLE,4,8),rng.nextBoolean()?new ItemStack(NAME_TAG):stack(EMERALD,2,4));
-      case 7->List.of(stack(DIAMOND,1,3));
-      case 8->List.of(new ItemStack(GOLDEN_APPLE),stack(COCOA_BEANS,3,5));
+      case 0->List.of(sweet(3,6));
+      case 1->List.of(currency(4,8),paper(2,3));
+      case 2->List.of(drink(2,3),custom("pudding",1,1));
+      case 3->List.of(stack(IRON_INGOT,6,10),stack(COAL,4,6));
+      case 4->List.of(rng.nextBoolean()?stack(GOLD_INGOT,5,9):stack(GOLDEN_CARROT,4,6));
+      case 5->List.of(fireworks(6,12),candles(3,4),stack(PAPER,2,4));
+      case 6->List.of(stack(EXPERIENCE_BOTTLE,6,12),stack(NAME_TAG,1,2));
+      case 7->List.of(stack(DIAMOND,2,4));
+      case 8->List.of(stack(GOLDEN_APPLE,1,2),stack(COCOA_BEANS,4,6));
       case 9->List.of(winterBook());
-      case 10->List.of(new ItemStack(EMERALD_BLOCK),currency(6,10));
-      case 11->List.of(new ItemStack(NETHERITE_SCRAP));
+      case 10->List.of(stack(EMERALD_BLOCK,1,2));
+      case 11->List.of(stack(NETHERITE_SCRAP,1,2));
       case 12->List.of(rng.nextBoolean()?book(MENDING,1):new ItemStack(ENCHANTED_GOLDEN_APPLE));
       case 13->List.of(new ItemStack(NETHERITE_INGOT));
       default->throw new IllegalStateException();
