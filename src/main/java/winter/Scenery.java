@@ -10,6 +10,7 @@ import net.minecraft.world.level.levelgen.RandomState;
 import net.fabricmc.fabric.api.event.lifecycle.v1.*;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.ChatFormatting;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.*;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -122,6 +123,7 @@ final class Scenery {
 
     ServerTickEvents.END_SERVER_TICK.register(
         s -> {
+          if (probe != null) probe.tick();
           if (pending.isEmpty()) return;
           if (!on("decor")) {
             pending.clear();
@@ -176,6 +178,8 @@ final class Scenery {
     ServerLifecycleEvents.SERVER_STOPPED.register(s -> {
       pending.clear();
       loadedCanes.clear();
+      probe = null;
+      misses.clear();
       if (search != null) search.interrupt();
       search = null;
       nextSearch = 0;
@@ -254,11 +258,13 @@ final class Scenery {
 
     if (kind.equals("cabin")) {
       // Cabin spans dx in [-5..5], dz in [-5..6] -> strictly inside 16x16 chunk for x in [5..10], z in [5..9]
-      for (int i = 0; i < 4; i++) {
+      int start = Math.floorMod(h, 30);
+      for (int i = 0; i < 30; i++) {
         h = mix(h);
-        int x = c.getPos().getMinBlockX() + 5 + Math.floorMod(h, 6);
-        int z = c.getPos().getMinBlockZ() + 5 + Math.floorMod(h >>> 8, 5);
-        var p = ground(c, x, z);
+        int slot = (start + i * 7) % 30;
+        int x = c.getPos().getMinBlockX() + 5 + slot % 6;
+        int z = c.getPos().getMinBlockZ() + 5 + slot / 6;
+        var p = ground(c, x, z, true);
         if (p == null || !c.isInsideBuildHeight(p.above(12))) continue;
         var biome =
             c.getSection(c.getSectionIndex(p.getY()))
@@ -293,10 +299,23 @@ final class Scenery {
   }
 
   static BlockPos ground(LevelChunk c, int x, int z) {
+    return ground(c, x, z, false);
+  }
+
+  private static BlockPos ground(LevelChunk c, int x, int z, boolean cabin) {
     int y = c.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
     if (!c.isInsideBuildHeight(y)) return null;
     var p = new BlockPos(x, y, z);
     if (c.getBlockState(p).getBlock() == Blocks.SNOW) p = p.below();
+    if (cabin && (c.getBlockState(p).is(BlockTags.LOGS)
+        || c.getBlockState(p).is(BlockTags.LEAVES) || c.getBlockState(p).isAir())) {
+      for (int i = 0; i < 48 && c.isInsideBuildHeight(p); i++) {
+        var state = c.getBlockState(p);
+        if (!state.is(BlockTags.LOGS) && !state.is(BlockTags.LEAVES)
+            && !state.isAir() && !state.is(Blocks.SNOW)) break;
+        p = p.below();
+      }
+    }
     var b = c.getBlockState(p).getBlock();
     return b == Blocks.SNOW_BLOCK
             || b == Blocks.GRASS_BLOCK
@@ -310,11 +329,14 @@ final class Scenery {
   }
 
   static boolean clear(LevelChunk c, BlockPos p, int r) {
+    boolean cabin = r == 4;
+    int depth = cabin ? 5 : r;
     for (int dx = -r; dx <= r; dx++)
-      for (int dz = -r; dz <= r; dz++) {
+      for (int dz = -depth; dz <= depth; dz++) {
+        if (cabin && dz < -3 && Math.abs(dx) > 2) continue;
         var at = p.offset(dx, 0, dz);
-        var g = ground(c, at.getX(), at.getZ());
-        if (g == null || Math.abs(g.getY() - p.getY()) > 2) return false;
+        var g = ground(c, at.getX(), at.getZ(), cabin);
+        if (g == null || Math.abs(g.getY() - p.getY()) > (cabin ? 4 : 2)) return false;
       }
     return true;
   }
@@ -373,14 +395,28 @@ final class Scenery {
   static void buildCabin(ServerLevel l, BlockPos origin, long seed) {
     Random rng = new Random(mix(seed));
 
-    // --- 1. Weathered Stone Foundation & Floor (y = -3..0) ---
+    // Only clear after the entire site was accepted, never during a search.
+    for (int dx = -5; dx <= 5; dx++) {
+      for (int dz = -5; dz <= 6; dz++) {
+        if (dz == -5 && Math.abs(dx) > 2) continue;
+        var column = origin.offset(dx, 0, dz);
+        int top = Math.min(origin.getY() + 48,
+            l.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column.getX(), column.getZ()));
+        for (int y = origin.getY() - 4; y <= Math.max(origin.getY() + 11, top); y++) {
+          var at = column.atY(y);
+          var state = l.getBlockState(at);
+          if (state.is(BlockTags.LOGS) || (y <= origin.getY() + 11 && state.is(BlockTags.LEAVES)))
+            set(l, at, Blocks.AIR.defaultBlockState());
+        }
+      }
+    }
+    // Foundation spans the full allowed drop under both floor and porch.
     for (int dx = -4; dx <= 4; dx++) {
       for (int dz = -3; dz <= 5; dz++) {
-        for (int dy = -3; dy <= -1; dy++) {
+        for (int dy = -1; dy >= -4; dy--) {
           BlockPos p = origin.offset(dx, dy, dz);
-          if (!l.getBlockState(p).isSolidRender()) {
-            set(l, p, weatheredStone(rng));
-          }
+          if (l.getBlockState(p).isSolidRender()) break;
+          set(l, p, weatheredStone(rng));
         }
         boolean border = Math.abs(dx) == 4 || dz == -3 || dz == 5;
         boolean corner = Math.abs(dx) == 4 && (dz == -3 || dz == 5);
@@ -397,11 +433,10 @@ final class Scenery {
     // Porch foundation & deck (dx in [-2..2], dz in [-5..-4])
     for (int dx = -2; dx <= 2; dx++) {
       for (int dz = -5; dz <= -4; dz++) {
-        for (int dy = -3; dy <= -1; dy++) {
+        for (int dy = -1; dy >= -4; dy--) {
           BlockPos p = origin.offset(dx, dy, dz);
-          if (!l.getBlockState(p).isSolidRender()) {
-            set(l, p, weatheredStone(rng));
-          }
+          if (l.getBlockState(p).isSolidRender()) break;
+          set(l, p, weatheredStone(rng));
         }
         boolean porchCorner = Math.abs(dx) == 2 && dz == -5;
         set(
@@ -944,10 +979,76 @@ final class Scenery {
   private static long nextSearch;
   private static final int RADIUS = 140;
 
+  private static final TicketType CHECK = new TicketType(600, TicketType.FLAG_LOADING);
+  private static final LinkedHashSet<Long> misses = new LinkedHashSet<>();
+  private static Probe probe;
+
+  // One temporary full chunk at a time. Only the normal new-chunk callback may build.
+  private static final class Probe {
+    final CommandSourceStack src;
+    final BlockPos origin;
+    final Queue<BlockPos> sites;
+    ChunkPos active;
+    int ticks;
+
+    Probe(CommandSourceStack src, BlockPos origin, Queue<BlockPos> sites) {
+      this.src = src;
+      this.origin = origin;
+      this.sites = sites;
+    }
+
+    void release() {
+      if (active != null) src.getLevel().getChunkSource().removeTicketWithRadius(CHECK, active, 0);
+      active = null;
+    }
+
+    void tick() {
+      var level = src.getLevel();
+      var chunks = level.getChunkSource();
+      if (++ticks > 500 || !on("decor")) {
+        complete(null);
+        return;
+      }
+      if (active == null) {
+        BlockPos site = sites.poll();
+        if (site == null) {
+          complete(null);
+          return;
+        }
+        active = new ChunkPos(site.getX() >> 4, site.getZ() >> 4);
+        chunks.addTicketWithRadius(CHECK, active, 0);
+        return;
+      }
+      var chunk = chunks.getChunkNow(active.x(), active.z());
+      if (chunk == null) return;
+      var index = Cabins.of(level);
+      if (index.validate(chunk)) {
+        BlockPos floor = index.positions.get(active.pack());
+        if (Math.hypot(floor.getX() - origin.getX(), floor.getZ() - origin.getZ()) <= RADIUS * 16) {
+          complete(floor.offset(0, 1, -1));
+          return;
+        }
+      }
+      for (Spot spot : pending)
+        if (spot.kind.equals("cabin") && spot.pos.getX() >> 4 == active.x()
+            && spot.pos.getZ() >> 4 == active.z()) return;
+      misses.add(active.pack());
+      if (misses.size() > 2048) misses.removeFirst();
+      release();
+    }
+
+    void complete(BlockPos result) {
+      release();
+      probe = null;
+      nextSearch = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+      report(src, origin, "cabin", result);
+    }
+  }
+
   private record Snapshot(ChunkGenerator generator, RandomState random, LevelHeightAccessor height,
       long seed, int sea, int cabinOdds, int caneOdds, BlockPos origin, boolean cabin,
       List<BlockPos> cabins, Map<Long, Optional<BlockPos>> canes) {
-    BlockPos find() {
+    BlockPos find(Queue<BlockPos> sites) {
       if (cabin) {
         BlockPos result = null;
         long best = (long) RADIUS * RADIUS * 256 + 1;
@@ -960,10 +1061,14 @@ final class Scenery {
             result = p;
           }
         }
+        if (result == null && cabinOdds > 0) {
+          scan(generator, random, height, seed, sea, origin, true, RADIUS,
+              cabinOdds, caneOdds, canes, sites);
+        }
         return result;
       }
       return scan(generator, random, height, seed, sea, origin, false, RADIUS,
-          cabinOdds, caneOdds, canes);
+          cabinOdds, caneOdds, canes, null);
     }
   }
 
@@ -977,36 +1082,39 @@ final class Scenery {
       src.sendFailure(Component.literal("Модуль decor отключён в конфиге festive_winter.json."));
       return 0;
     }
-    if (search != null || (nextSearch != 0 && System.nanoTime() - nextSearch < 0)) {
+    if (probe != null || search != null || (nextSearch != 0 && System.nanoTime() - nextSearch < 0)) {
       src.sendFailure(Component.literal("Поиск уже идёт или недавно завершился. Попробуйте чуть позже."));
       return 0;
     }
     BlockPos origin = BlockPos.containing(src.getPosition());
     boolean cabin = kind.equals("cabin");
     var chunks = level.getChunkSource();
+    Map<Long, Optional<BlockPos>> skipped = new HashMap<>();
+    if (cabin) for (long key : misses) skipped.put(key, Optional.empty());
     var snapshot = new Snapshot(chunks.getGenerator(), chunks.randomState(),
         LevelHeightAccessor.create(level.getMinY(), level.getHeight()), level.getSeed(),
         level.getSeaLevel(), cfg.cabin_one_in, cfg.candy_one_in, origin, cabin,
         cabin ? List.copyOf(Cabins.of(level).positions.values()) : List.of(),
-        cabin ? Map.of() : Map.copyOf(loadedCanes));
+        Map.copyOf(cabin ? skipped : loadedCanes));
     var server = level.getServer();
     search = Thread.ofPlatform().daemon().name("festive-locate").start(() -> {
       Thread current = Thread.currentThread();
+      var sites = new ArrayDeque<BlockPos>();
       BlockPos result;
       try {
-        result = snapshot.find();
+        result = snapshot.find(sites);
       } catch (Throwable failure) {
-        server.execute(() -> finish(current, src, origin, kind, null, failure));
+        server.execute(() -> finish(current, src, origin, kind, null, failure, sites));
         return;
       }
       if (!current.isInterrupted())
-        server.execute(() -> finish(current, src, origin, kind, result, null));
+        server.execute(() -> finish(current, src, origin, kind, result, null, sites));
     });
     return 1;
   }
 
   private static void finish(Thread current, CommandSourceStack src, BlockPos origin,
-      String kind, BlockPos result, Throwable error) {
+      String kind, BlockPos result, Throwable error, Queue<BlockPos> sites) {
     var level = src.getLevel();
     var chunks = level.getChunkSource();
     boolean cabin = kind.equals("cabin");
@@ -1016,6 +1124,11 @@ final class Scenery {
     if (error != null) {
       com.mojang.logging.LogUtils.getLogger().warn("Festive locate failed", error);
       src.sendFailure(Component.literal("Ошибка поиска праздничной постройки."));
+      return;
+    }
+    if (cabin && result == null && !sites.isEmpty() && on("decor")) {
+      probe = new Probe(src, origin, sites);
+      src.sendSuccess(() -> Component.literal("Проверяю места для хижины. Поиск займёт до 25 секунд при 20 TPS."), false);
       return;
     }
     BlockPos target = result;
@@ -1107,7 +1220,7 @@ final class Scenery {
               Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
               level,
               randomState);
-      if (hy <= seaLevel || Math.abs(hy - y) > 2) {
+      if (hy <= seaLevel || Math.abs(hy - y) > (flatRadius == 4 ? 4 : 2)) {
         return null;
       }
     }
@@ -1125,12 +1238,12 @@ final class Scenery {
       String kind,
       int maxChunkRadius) {
     return scan(generator, randomState, level, seed, seaLevel, origin, kind.equals("cabin"),
-        maxChunkRadius, cfg.cabin_one_in, cfg.candy_one_in, Map.of());
+        maxChunkRadius, cfg.cabin_one_in, cfg.candy_one_in, Map.of(), null);
   }
 
   private static BlockPos scan(ChunkGenerator generator, RandomState randomState,
       LevelHeightAccessor level, long seed, int seaLevel, BlockPos origin, boolean isCabin,
-      int maxChunkRadius, int cabinOdds, int caneOdds, Map<Long, Optional<BlockPos>> canes) {
+      int maxChunkRadius, int cabinOdds, int caneOdds, Map<Long, Optional<BlockPos>> canes, Queue<BlockPos> sites) {
     if (!isCabin && caneOdds <= 0) return null;
     int ocx = origin.getX() >> 4;
     int ocz = origin.getZ() >> 4;
@@ -1168,7 +1281,14 @@ final class Scenery {
             BlockPos candidate =
                 checkUnloadedCandidate(
                     generator, randomState, biomeResolver, level, seaLevel, x, z, flatRadius);
-            if (candidate != null) return candidate;
+            if (candidate != null) {
+              if (sites == null) return candidate;
+              if (Math.hypot(x - origin.getX(), z - origin.getZ()) <= maxChunkRadius * 16) {
+                sites.add(candidate);
+                if (sites.size() >= 8) return null;
+              }
+              break;
+            }
           }
         }
       }

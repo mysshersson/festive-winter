@@ -8,6 +8,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.world.item.*;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.biome.*;
 import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
@@ -606,6 +607,27 @@ public class Smoke {
   public void scenery(GameTestHelper h) {
     var l = h.getLevel();
     var base = h.absolutePos(new BlockPos(6, 3, 6));
+    // Exercise both the terrain filter and construction in a single chunk above the test arena.
+    var chunk = l.getChunkAt(base);
+    var floor = new BlockPos(chunk.getPos().getMinBlockX()+8, base.getY()+48,
+        chunk.getPos().getMinBlockZ()+8);
+    for (int x = -4; x <= 4; x++)
+      for (int z = -5; z <= 5; z++)
+        l.setBlock(floor.offset(x, x == 4 ? -5 : -1, z), Blocks.GRASS_BLOCK.defaultBlockState(), 2);
+    for (int y = 0; y <= 15; y++) l.setBlock(floor.above(y), Blocks.SPRUCE_LOG.defaultBlockState(), 2);
+    if (!Scenery.clear(chunk, floor, 4) || Scenery.clear(chunk, floor, 1))
+      throw new IllegalStateException("cabin slope or trunk filter");
+    var edge = floor.offset(4, -5, 5);
+    l.setBlock(edge, Blocks.AIR.defaultBlockState(), 2);
+    l.setBlock(edge.below(), Blocks.STONE.defaultBlockState(), 2);
+    if (Scenery.clear(chunk, floor, 4)) throw new IllegalStateException("five-block drop accepted");
+    l.setBlock(edge, Blocks.GRASS_BLOCK.defaultBlockState(), 2);
+    Scenery.buildCabin(l, floor, 12345L);
+    for (int i = 1; i <= 4; i++)
+      if (!l.getBlockState(edge.above(i)).isSolidRender()) throw new IllegalStateException("floating floor");
+    if (!Scenery.Cabins.intact(chunk, floor) || !l.getBlockState(floor.above(15)).isAir())
+      throw new IllegalStateException("cabin not detected or trunk left over");
+
     // Test building all 3 real vanilla-block structures
     Scenery.buildCabin(l, base, 12345L);
     if (!l.getBlockState(base.offset(0, 8, 0)).is(net.minecraft.world.level.block.Blocks.SPRUCE_PLANKS))
