@@ -139,9 +139,12 @@ final class Landmarks extends SavedData {
     if (hall && c.getBlockState(top).is(Blocks.ICE) && inland(biome))
       return new Scenery.Spot(l, p, "viking", seed);
     if (!biome.value().coldEnoughToSnow(p, l.getSeaLevel()) || !inland(biome)) return null;
-    if (cookie && biome.is(Biomes.SNOWY_SLOPES) && p.getY() >= 90 && fits(c, p, 5, 5, 4))
+    var soil=Scenery.ground(c,x,z,true);
+    if(soil==null) return null;
+    p=soil;
+    if (cookie && biome.is(Biomes.SNOWY_SLOPES) && p.getY() >= 90 && fits(c, p, 5, 5, 4) && Details.ready(c,p,5,-6,5,5))
       return new Scenery.Spot(l, p, "gingerbread", seed);
-    if (sleigh && fits(c, p, 3, 5, 1)) return new Scenery.Spot(l, p, "sleigh", seed);
+    if (sleigh && fits(c, p, 3, 5, 1) && Details.ready(c,p,4,-7,7,3)) return new Scenery.Spot(l, p, "sleigh", seed);
     return null;
   }
 
@@ -152,7 +155,7 @@ final class Landmarks extends SavedData {
   static boolean fits(LevelChunk c, BlockPos p, int w, int d, int tolerance) {
     for (int x = -w; x <= w; x++)
       for (int z = -d; z <= d; z++) {
-        var g = Scenery.ground(c, p.getX() + x, p.getZ() + z);
+        var g = Scenery.ground(c, p.getX() + x, p.getZ() + z,true);
         if (g == null || Math.abs(g.getY() - p.getY()) > tolerance) return false;
       }
     return true;
@@ -213,14 +216,15 @@ final class Landmarks extends SavedData {
   static void build(Scenery.Spot spot) {
     var l = spot.level;
     var c = l.getChunkAt(spot.pos);
-    var b = new Builder(l, spot.pos);
+    var b = new Details(l, spot.pos);
     if (spot.kind.equals("viking") && !spot.coast && !lake(l, spot.pos)) return;
     if (c.getBlockEntities().keySet().stream()
         .anyMatch(p -> p.getY() >= spot.pos.getY() - (spot.coast ? 16 : 4) && p.getY() <= spot.pos.getY() + 12)) return;
+    if (!spot.kind.equals("viking")) b.clearWood(spot.kind.equals("sleigh")?7:6);
     switch (spot.kind) {
-      case "sleigh" -> b.sleigh();
-      case "gingerbread" -> b.ginger();
-      case "viking" -> b.hall(spot.coast);
+      case "sleigh" -> { b.prepareSled(); b.sleigh(); b.runners(); }
+      case "gingerbread" -> { b.entrance(5,-6,-5,Blocks.SANDSTONE); b.ginger(); b.bakery(spot.seed); }
+      case "viking" -> { b.hall(spot.coast); b.longhouse(spot.coast); }
       default -> throw new IllegalArgumentException(spot.kind);
     }
     b.loot(spot.kind, new Random(spot.seed));
@@ -261,7 +265,7 @@ final class Landmarks extends SavedData {
     return stack;
   }
 
-  static final class Builder {
+  static class Builder {
     private static final Block RED = Scenery.RED_CONCRETE, WHITE = Scenery.WHITE_CONCRETE;
     private static final Block GOLD = Blocks.HONEYCOMB_BLOCK;
     private static final Block[] SWEETS = {
@@ -270,8 +274,8 @@ final class Landmarks extends SavedData {
       Scenery.vanillaBlock("yellow_concrete"),
       Scenery.vanillaBlock("pink_concrete")
     };
-    private final ServerLevel level;
-    private final BlockPos base;
+    final ServerLevel level;
+    final BlockPos base;
 
     Builder(ServerLevel l, BlockPos p) {
       level = l;
@@ -390,7 +394,7 @@ final class Landmarks extends SavedData {
                       ? (y % 2 == 0 ? RED : WHITE)
                       : window
                           ? Scenery.vanillaBlock("orange_stained_glass")
-                          : y == 4 ? WHITE : Blocks.STRIPPED_JUNGLE_WOOD);
+                          : y == 4 ? WHITE : Details.biscuit(x,y,z));
             }
         }
         for (int z = -5; z <= 5; z++) {
@@ -426,7 +430,7 @@ final class Landmarks extends SavedData {
       put(3, 2, -2, Blocks.LANTERN);
       for (int z = -3; z <= 2; z++)
         put(0, 1, z, z % 2 == 0 ? Scenery.WHITE_CARPET : Scenery.RED_CARPET);
-      for (int y = 7; y <= 11; y++) put(2, y, 2, Blocks.BRICKS);
+      for (int y = 3; y <= 11; y++) put(2, y, 2, Blocks.BRICKS);
       put(2, 12, 2, WHITE);
       put(0, 1, -5, Scenery.RED_CARPET);
     }
@@ -473,8 +477,8 @@ final class Landmarks extends SavedData {
         int h = RIDGE[x + 4];
         for (int z = -6; z <= 6; z++) {
           boolean trim = Math.abs(z) == 6 || Math.abs(x) == 4 || x == 0;
-          put(x, h, z, trim ? Blocks.DARK_OAK_LOG : Blocks.HAY_BLOCK);
-          if (!trim && !coast) put(x, h + 1, z, Blocks.SNOW);
+          put(x, h, z, trim ? Blocks.DARK_OAK_LOG : (Math.abs(x)==2 ? Blocks.DEEPSLATE_TILES : Blocks.SPRUCE_PLANKS));
+          if (!trim) put(x,h+1,z,Math.floorMod(x+z*3,11)==0 ? Blocks.SNOW_BLOCK : Blocks.SNOW);
           if (Math.abs(x) > 3 || Math.abs(z) > 5) continue;
           if (Math.abs(x) == 3 || Math.abs(z) == 5)
             for (int y = 1; y < h; y++) {
@@ -486,8 +490,8 @@ final class Landmarks extends SavedData {
                   post
                       ? Blocks.STRIPPED_DARK_OAK_LOG
                       : y == 1
-                          ? Blocks.DEEPSLATE_BRICKS
-                          : y == 3 && Math.abs(z) == 2 ? Blocks.GLASS : Blocks.SPRUCE_PLANKS);
+                          ? Details.stone(x,z)
+                          : y == 3 && Math.abs(z) == 2 ? Blocks.GLASS : (Math.floorMod(x+y+z,4)==1 ? Blocks.STRIPPED_SPRUCE_WOOD : Blocks.SPRUCE_PLANKS));
             }
         }
       }
@@ -586,7 +590,7 @@ final class Landmarks extends SavedData {
     void loot(String kind, Random rng) {
       var contents=contents(level,kind,rng);
       int y=kind.equals("sleigh")?3:1;
-      int z=kind.equals("sleigh")?-2:kind.equals("viking")?4:3;
+      int z=kind.equals("gingerbread") ? 3 : 4;
       put(
           0,
           y,
@@ -594,7 +598,7 @@ final class Landmarks extends SavedData {
           Blocks.CHEST
               .defaultBlockState()
               .setValue(
-                  ChestBlock.FACING, kind.equals("sleigh") ? Direction.SOUTH : Direction.NORTH));
+                  ChestBlock.FACING, Direction.NORTH));
       if (level.getBlockEntity(base.offset(0, y, z)) instanceof ChestBlockEntity chest)
         Scenery.scatterIntoContainer(chest, contents, rng);
     }

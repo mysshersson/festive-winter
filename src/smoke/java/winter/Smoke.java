@@ -16,6 +16,86 @@ import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 
 public class Smoke {
+  @GameTest
+  public void architecture(GameTestHelper h) throws Exception {
+    var l=h.getLevel();
+    var report=new ArrayList<String>();
+    for(int terrain=0;terrain<3;terrain++){
+      var chunk=l.getChunkAt(h.absolutePos(BlockPos.ZERO).offset(64+terrain*16,0,48));
+      var cp=chunk.getPos();
+      int y=35;
+      for(String kind:List.of("cabin","gingerbread","sleigh","viking","tree","cane")){
+        var p=new BlockPos(cp.getMinBlockX()+8,y,cp.getMinBlockZ()+8);
+        y+=40;
+        boolean pier=kind.equals("viking");
+        var area=new net.minecraft.world.phys.AABB(p).inflate(7,14,7);
+        int[] ground=new int[225];
+        for(int x=-7;x<=7;x++)for(int z=-7;z<=7;z++){
+          int dy=(pier?-3:-1)-(terrain==1 && x>0?kind.equals("sleigh")||kind.equals("tree")?1:4:0);
+          ground[(x+7)*15+z+7]=dy;
+          l.setBlock(p.offset(x,dy,z),(terrain==2?Blocks.PODZOL:Blocks.STONE).defaultBlockState(),2);
+        }
+        if(terrain==2 && !pier && !kind.equals("tree") && !kind.equals("cane")){
+          for(int i=0;i<9;i++)l.setBlock(p.offset(1,i,1),Blocks.SPRUCE_LOG.defaultBlockState(),2);
+          l.setBlock(p.offset(2,7,1),Blocks.SPRUCE_LEAVES.defaultBlockState(),2);
+        }
+        if(pier && !p.equals(Landmarks.deckSite(chunk,p,true)))throw new AssertionError("deck site");
+        var spot=new Scenery.Spot(l,p,kind,154L+terrain,pier);
+        if(!spot.loaded())throw new AssertionError("unloaded "+kind);
+        long start=System.nanoTime();
+        spot.build();
+        long micros=(System.nanoTime()-start)/1000;
+        if(Landmarks.KINDS.contains(kind) && !Landmarks.intact(chunk,p,kind))throw new AssertionError("index "+kind);
+        if(micros>=50000)System.out.println("ARCH_SLOW "+kind+" "+terrain+" "+micros);
+        int gifts=0, chests=0, fires=0, count=0;
+        int x0=9,x1=-9,z0=9,z1=-9,y0=20,y1=-20;
+        for(int x=-7;x<=7;x++)for(int z=-7;z<=7;z++){
+          int dy=ground[(x+7)*15+z+7];
+          boolean support=switch(kind){
+            case "cabin"->Math.abs(x)<=4 && z>=-6 && z<=5;
+            case "gingerbread"->Math.abs(x)<=5 && z>=-6 && z<=5;
+            case "sleigh"->Math.abs(x)==2 && z>=-5 && z<=5;
+            case "viking"->Math.abs(x)==3 && z%3==0;
+            default->x==0 && z==0;
+          };
+          for(int v=dy+1;v<=14;v++){
+            var at=p.offset(x,v,z);
+            var state=chunk.getBlockState(at);
+            if(support && v<0 && !state.isSolidRender())throw new AssertionError("gap "+kind+" "+at.subtract(p));
+            if(state.isAir())continue;
+            count++;
+            x0=Math.min(x,x0);x1=Math.max(x,x1);z0=Math.min(z,z0);z1=Math.max(z,z1);y0=Math.min(v,y0);y1=Math.max(v,y1);
+            if(terrain==1)report.add(kind+" "+x+" "+v+" "+z+" "+net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath());
+            if(state.is(Blocks.CAMPFIRE))fires++;
+            if(state.is(Table.box)||state.is(Table.hanging)){
+              gifts++;
+              if(!Table.supported(l,at) || !(state.is(Table.box)?Ledger.get(l).boxes.containsKey(Table.key(l,at)):Hanging.of(l).positions.contains(at.asLong())))
+                throw new AssertionError("gift "+kind+" "+at);
+            }
+            if(state.is(Blocks.CHEST)){
+              chests++;
+              var chest=(net.minecraft.world.Container)l.getBlockEntity(at);
+              var required=switch(kind){
+                case "viking"->Items.IRON_AXE;
+                case "cabin"->Items.DIAMOND;
+                default->Winter.items.get("gift");
+              };
+              if(chest==null || chest.isEmpty() || chest.countItem(required)==0 || !l.isEmptyBlock(at.above()))
+                throw new AssertionError("chest "+kind);
+            }
+          }
+        }
+        int expected=switch(kind){case "cabin"->4;case "gingerbread","tree"->2;case "sleigh"->3;default->0;};
+        if(chests!=(kind.equals("tree")||kind.equals("cane")?0:1)||gifts!=expected||fires>1)
+          throw new AssertionError(kind+" gifts="+gifts+" fires="+fires+" chests="+chests);
+        if(!l.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,area).isEmpty())throw new AssertionError("living entities");
+        System.out.println("ARCH "+kind+" "+terrain+" "+(x1-x0+1)+"x"+(y1-y0+1)+"x"+(z1-z0+1)+" "+count+" "+gifts+" "+fires+" "+micros);
+      }
+    }
+    java.nio.file.Files.write(java.nio.file.Path.of("architecture.txt"),report);
+    h.succeed();
+  }
+
   private enum Tier {
     DEEP_COLD, // ice_spikes, frozen_peaks
     COLD, // snowy_*, grove, frozen_river, frozen_ocean, deep_frozen_ocean
@@ -750,7 +830,7 @@ public class Smoke {
     var treeGift=Table.landing(l,pos.above(7).offset(-1,1,1));
     var under=pos.above(7).offset(-1,1,1);
     while(under.getY()>l.getMinY()&&l.isEmptyBlock(under))under=under.below();
-    if(treeGift!=null || !l.getBlockState(under).is(Table.hanging)||!Table.supported(l,under))throw new AssertionError("tree gift");
+    if(treeGift!=null || !l.getBlockState(under).is(Table.hanging)||!Table.supported(l,under))throw new AssertionError("tree gift "+under+" "+l.getBlockState(under));
     System.out.println("GROUND_GIFT_ONCE_OK");
   }
 
@@ -810,7 +890,6 @@ public class Smoke {
     var cp = chunk.getPos();
     var player = h.makeMockServerPlayerInLevel();
     try {
-    hangingCheck(h,player,new BlockPos(cp.getMinBlockX()+8,50,cp.getMinBlockZ()+8));
     int height=100;
     var santa = new BlockPos(cp.getMinBlockX()+8,72,cp.getMinBlockZ()+8);
     Scenery.buildCabin(l,santa,321);
@@ -844,7 +923,7 @@ public class Smoke {
       var spot=new Scenery.Spot(l,p,kind,56789L);
       spot.build();
       if(!Landmarks.intact(chunk,p,kind)) throw new IllegalStateException("missing "+kind);
-      var chestPos=kind.equals("sleigh")?p.offset(0,3,-2):p.offset(0,1,kind.equals("viking")?4:3);
+      var chestPos=kind.equals("sleigh")?p.offset(0,3,4):p.offset(0,1,kind.equals("viking")?4:3);
       if(!(l.getBlockEntity(chestPos) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest))
         throw new IllegalStateException("no chest "+kind);
       int count=0,last=0;
@@ -902,6 +981,8 @@ public class Smoke {
     for(int n=2;n<=7;n++) if(!l.getBlockState(deck.offset(-3,-n,0)).is(Blocks.DARK_OAK_LOG))
       throw new AssertionError("floating pile");
     System.out.println("PIER_OK "+deck);
+    // Keep drops in the entity-ticking arena and the tree out of the pier heightmap.
+    hangingCheck(h,player,new BlockPos(cp.getMinBlockX()+8,210,cp.getMinBlockZ()+8));
     } finally {
       l.getServer().getPlayerList().remove(player);
     }
@@ -996,7 +1077,7 @@ public class Smoke {
 
     var treePos = base.offset(0, 0, 12);
     Scenery.buildTree(l, treePos);
-    if (!l.getBlockState(treePos.above(7)).is(net.minecraft.world.level.block.Blocks.GOLD_BLOCK))
+    if (!l.getBlockState(treePos.above(7)).is(net.minecraft.world.level.block.Blocks.GLOWSTONE))
       throw new IllegalStateException("tree star missing");
 
     var days = new Scenery.Harvest(Map.of());

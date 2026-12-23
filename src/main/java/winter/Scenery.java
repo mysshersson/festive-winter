@@ -96,6 +96,18 @@ final class Scenery {
   private static final Map<Long, Optional<BlockPos>> loadedCanes = new HashMap<>();
 
   static void install() {
+    // Resolve saved-data codecs and Polymer display classes once before players explore.
+    // No holder is attached and no blocks or drops are created during this warm-up.
+    ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+      if (!on("decor") || !on("gifts")) return;
+      var level=server.overworld();
+      Hanging.of(level);
+      Ledger.get(level);
+      Cabins.of(level);
+      Landmarks.of(level);
+      Table.box.createElementHolder(level,BlockPos.ZERO,Table.box.wrapped("red"));
+      new HolidayLoot(level,new Random(0)).present(HolidayLoot.Pool.CABIN).wrap();
+    });
     ServerTickEvents.END_SERVER_TICK.register(server -> Landmarks.discover(server.overworld()));
     ServerChunkEvents.CHUNK_LOAD.register(
         (l, c, generated) -> {
@@ -142,10 +154,12 @@ final class Scenery {
                 case NORMAL -> 2;
                 case REDUCED, MINIMAL -> 1;
               };
+          long start=System.nanoTime();
           while (limit-- > 0 && !pending.isEmpty()) {
             Spot spot = pending.poll();
             if (spot != null && spot.loaded()) {
               spot.build();
+              if(System.nanoTime()-start>=3_000_000L)break;
             }
           }
         });
@@ -243,7 +257,7 @@ final class Scenery {
         if (soil == null || Math.abs(soil.getY() - p.getY()) > 1
             || c.getBlockState(soil.below()).is(Blocks.DIRT_PATH)) return false;
         int low = dx == 0 && dz == 0 ? 0 : 1;
-        int high = low == 0 ? 8 : Math.max(Math.abs(dx), Math.abs(dz)) == 1 ? 5 : 2;
+        int high = low == 0 ? 8 : Math.max(Math.abs(dx), Math.abs(dz)) == 1 ? 6 : 4;
         for (int y = low; y <= high; y++) {
           var state = c.getBlockState(at.above(y));
           if (!state.isAir() && !state.is(Blocks.SNOW) && !state.is(Blocks.SHORT_GRASS))
@@ -270,20 +284,20 @@ final class Scenery {
     if (kind == null) return null;
 
     if (kind.equals("cabin")) {
-      // Cabin spans dx in [-5..5], dz in [-5..6] -> strictly inside 16x16 chunk for x in [5..10], z in [5..9]
-      int start = Math.floorMod(h, 30);
-      for (int i = 0; i < 30; i++) {
+      // Cabin spans dx in [-5..5], dz in [-6..6] -> strictly inside 16x16 chunk for x in [5..10], z in [6..9]
+      int start = Math.floorMod(h, 24);
+      for (int i = 0; i < 24; i++) {
         h = mix(h);
-        int slot = (start + i * 7) % 30;
+        int slot = (start + i * 7) % 24;
         int x = c.getPos().getMinBlockX() + 5 + slot % 6;
-        int z = c.getPos().getMinBlockZ() + 5 + slot / 6;
+        int z = c.getPos().getMinBlockZ() + 6 + slot / 6;
         var p = ground(c, x, z, true);
         if (p == null || !c.isInsideBuildHeight(p.above(12))) continue;
         var biome =
             c.getSection(c.getSectionIndex(p.getY()))
                 .getBiome((x >> 2) & 3, (p.getY() >> 2) & 3, (z >> 2) & 3);
         if (!biome.is(Biomes.FROZEN_PEAKS) && !biome.is(Biomes.ICE_SPIKES)) continue;
-        if (clear(c, p, 4)) return new Spot(l, p, "cabin", h);
+        if (clear(c, p, 4) && Details.ready(c,p,4,-6,5,5)) return new Spot(l, p, "cabin", h);
       }
       return null;
     }
@@ -315,7 +329,7 @@ final class Scenery {
     return ground(c, x, z, false);
   }
 
-  private static BlockPos ground(LevelChunk c, int x, int z, boolean cabin) {
+  static BlockPos ground(LevelChunk c, int x, int z, boolean cabin) {
     int y = c.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
     if (!c.isInsideBuildHeight(y)) return null;
     var p = new BlockPos(x, y, z);
@@ -377,8 +391,9 @@ final class Scenery {
 
     boolean loaded() {
       return switch (kind) {
-        case "gingerbread", "sleigh", "viking" -> corners(-5,coast ? -7 : -6,5,6);
-        case "cabin", "repair" -> corners(-5, -5, 5, 6);
+        case "gingerbread", "sleigh", "viking" -> corners(-5,-7,5,7);
+        case "cabin" -> corners(-5,-6,5,6);
+        case "repair" -> corners(-5, -5, 5, 6);
         case "tree" -> corners(-2, -2, 2, 2);
         case "cane" -> corners(0, 0, 2, 0);
         default -> false;
@@ -416,15 +431,16 @@ final class Scenery {
    * Builds an architectural 9x9 Nordic Alpine Winter Log Cabin (+ 5x2 covered front porch,
    * steep A-frame spruce & stone-brick stair roof, snow drifts, exterior stone fireplace/chimney,
    * full cozy interior with bed, jukebox, kitchen, dining area, supply barrel & treasure chest).
-   * Footprint stays strictly inside dx in [-5..5], dz in [-5..6] (11x12, single-chunk safe!).
+   * Footprint stays strictly inside dx in [-5..5], dz in [-6..6] (11x13, single-chunk safe!).
    */
   static void buildCabin(ServerLevel l, BlockPos origin, long seed) {
     Random rng = new Random(mix(seed));
+    var detail = new Details(l,origin);
 
     // Only clear after the entire site was accepted, never during a search.
     for (int dx = -5; dx <= 5; dx++) {
-      for (int dz = -5; dz <= 6; dz++) {
-        if (dz == -5 && Math.abs(dx) > 2) continue;
+      for (int dz = -6; dz <= 6; dz++) {
+
         var column = origin.offset(dx, 0, dz);
         int top = Math.min(origin.getY() + 48,
             l.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column.getX(), column.getZ()));
@@ -436,6 +452,7 @@ final class Scenery {
         }
       }
     }
+    detail.entrance(4,-6,-4,Blocks.COBBLESTONE);
     // Foundation spans the full allowed drop under both floor and porch.
     for (int dx = -4; dx <= 4; dx++) {
       for (int dz = -3; dz <= 5; dz++) {
@@ -647,7 +664,7 @@ final class Scenery {
       set(
           l,
           origin.offset(0, 9, dz),
-          slabBlock.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.BOTTOM));
+          slabBlock.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP));
       if (!isTrim && rng.nextInt(3) != 0) {
         set(l, origin.offset(0, 10, dz), Blocks.SNOW.defaultBlockState());
       }
@@ -677,14 +694,11 @@ final class Scenery {
     set(l, origin.offset(-1, 2, 4), Blocks.STONE_BRICK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP));
     set(l, origin.offset(0, 2, 4), Blocks.STONE_BRICK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP));
     set(l, origin.offset(1, 2, 4), Blocks.STONE_BRICK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP));
-    // Chimney shaft rising cleanly above the roof ridge (y = 3..10) + smoking top campfire
+    // A snow cap leaves the hearth as the only active fire.
     for (int y = 3; y <= 10; y++) {
       set(l, origin.offset(0, y, 5), (y % 2 == 0 ? Blocks.BRICKS : Blocks.STONE_BRICKS).defaultBlockState());
     }
-    set(
-        l,
-        origin.offset(0, 11, 5),
-        Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.LIT, true));
+    set(l,origin.offset(0,11,5),Blocks.SNOW.defaultBlockState());
 
     // --- 7. Full Cozy Interior ---
     // Woven runner with a stepped ivory diamond and dark green borders.
@@ -767,6 +781,7 @@ final class Scenery {
 
     decorateCabin(l, origin);
     festiveFacade(l, origin);
+    detail.chalet();
     Gifts.santaBox(l, origin.offset(2, 1, -2), seed,HolidayLoot.Pool.CABIN);
     Gifts.santaBox(l, origin.offset(-3, 1, -2), ~seed,HolidayLoot.Pool.CABIN);
 
@@ -1001,18 +1016,20 @@ final class Scenery {
     set(l, origin.offset(0, 4, 0), red);
     set(l, origin.offset(0, 5, 0), white);
     set(l, origin.offset(1, 5, 0), red);
+    set(l, origin.offset(2, 5, 0), red);
     set(l, origin.offset(2, 4, 0), white);
   }
 
   /**
    * Builds a real 8-block tall decorated Village Christmas Tree out of persistent Spruce Leaves,
-   * Spruce Logs, colorful wool ornaments, warm lanterns, and a Gold Block star on top!
+   * Spruce Logs, colorful wool ornaments, warm lanterns, and a glowstone star on top!
    */
   static void buildTree(ServerLevel l, BlockPos origin) {
+    new Details(l,origin).foot(0,0,Blocks.SPRUCE_LOG);
     BlockState log = Blocks.SPRUCE_LOG.defaultBlockState();
     BlockState leaves =
         Blocks.SPRUCE_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true);
-    BlockState snow = Blocks.SNOW.defaultBlockState();
+
 
     for (int y = 0; y <= 5; y++) {
       set(l, origin.offset(0, y, 0), log);
@@ -1053,8 +1070,7 @@ final class Scenery {
     set(l, origin.offset(0, 5, 1), leaves);
     set(l, origin.offset(0, 5, -1), leaves);
     set(l, origin.offset(0, 6, 0), leaves);
-    set(l, origin.offset(0, 7, 0), Blocks.GOLD_BLOCK.defaultBlockState());
-    set(l, origin.offset(0, 8, 0), snow);
+    new Details(l,origin).tree();
     Hanging.place(l,origin.offset(-1,1,1));
   }
 
@@ -1401,7 +1417,7 @@ final class Scenery {
               Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
               level,
               randomState);
-      if (hy <= seaLevel || Math.abs(hy - y) > (flatRadius >= 4 ? 4 : flatRadius==3?1:2)) {
+      if (hy <= seaLevel || Math.abs(hy - y) > (flatRadius >= 4 ? 4 : flatRadius==3?1:4)) {
         return null;
       }
     }
@@ -1504,18 +1520,18 @@ final class Scenery {
             if(!surface.is(Biomes.FROZEN_PEAKS) && !surface.is(Biomes.ICE_SPIKES)) continue;
           } else if(!Landmarks.inland(surface) || !surface.value().coldEnoughToSnow(
               new BlockPos((cx<<4)+8, 160, (cz<<4)+8),seaLevel)) continue;
-          int first = Math.floorMod(h,30);
+          int first = Math.floorMod(h,24);
           long tryHash = h;
           for (int i = 0; i < 4; i++) {
             tryHash = mix(tryHash);
-            int slot=(first+i*7)%30;
+            int slot=(first+i*7)%24;
             int x =
                 isCabin
                     ? (cx << 4) + 5 + slot%6
                     : (cx << 4) + 2 + Math.floorMod(tryHash, 12);
             int z =
                 isCabin
-                    ? (cz << 4) + 5 + slot/6
+                    ? (cz << 4) + 6 + slot/6
                     : (cz << 4) + 2 + Math.floorMod(tryHash >>> 8, 12);
             if (--budget<0) return null;
             BlockPos candidate =
