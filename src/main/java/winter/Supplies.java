@@ -40,7 +40,13 @@ final class Supplies {
         var pool=new ArrayList<>(List.of(Enchantments.PROTECTION,Enchantments.UNBREAKING));
         if(slot==EquipmentSlot.HEAD)pool.add(Enchantments.RESPIRATION);
         if(slot==EquipmentSlot.FEET)pool.addAll(List.of(Enchantments.FEATHER_FALLING,Enchantments.FROST_WALKER));
-        for(int i=1+rng.nextInt(2);i>0;i--){
+        int count=1+rng.nextInt(2);
+        // 60% of enchanted boots (= 30% of all Viking stand boots) roll Snow Strider I-III
+        if(slot==EquipmentSlot.FEET && rng.nextInt(100)<60){
+          stack.enchant(registry.getOrThrow(HolidayLoot.STRIDER),1+rng.nextInt(3));
+          count--;
+        }
+        for(int i=count;i>0;i--){
           var key=pool.remove(rng.nextInt(pool.size()));
           int low=key.equals(Enchantments.FEATHER_FALLING)?2:1;
           int high=key.equals(Enchantments.RESPIRATION)||key.equals(Enchantments.FROST_WALKER)?2:3;

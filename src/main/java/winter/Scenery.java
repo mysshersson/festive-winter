@@ -958,6 +958,14 @@ final class Scenery {
     }
     var rare = santaTreasure(rng);
     if (!rare.isEmpty()) loot.add(rare);
+    // 50% chance for a Snow Strider I enchanted book in Santa's cabin chest
+    if (rng.nextBoolean()) {
+      var strider =
+          level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(HolidayLoot.STRIDER);
+      loot.add(
+          net.minecraft.world.item.enchantment.EnchantmentHelper.createBook(
+              new net.minecraft.world.item.enchantment.EnchantmentInstance(strider, 1)));
+    }
     new HolidayLoot(level,rng).cabin(loot);
     return loot;
   }

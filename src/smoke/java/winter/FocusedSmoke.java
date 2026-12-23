@@ -72,7 +72,9 @@ public class FocusedSmoke {
   }
   @GameTest public void trophies(GameTestHelper h){
     Random rng=new Random(910);
-    int pieces=0,enchanted=0;
+    var strider=h.getLevel().registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(HolidayLoot.STRIDER);
+    int pieces=0,enchanted=0,boots=0,striderBoots=0;
+    int[] levels=new int[4];
     for(int i=0;i<1000;i++){
       var gear=Supplies.gear(h.getLevel(),rng);
       if(gear.size()<1 || gear.size()>2)throw new AssertionError();
@@ -81,10 +83,17 @@ public class FocusedSmoke {
         if(left*100<25*max||left*100>85*max||s.getEnchantments().size()>2)throw new AssertionError(s);
         pieces++;
         if(s.isEnchanted())enchanted++;
+        if(s.is(Items.DIAMOND_BOOTS)){
+          boots++;
+          int lvl=s.getEnchantments().getLevel(strider);
+          if(lvl>0){striderBoots++;levels[lvl]++;}
+        }
       }
     }
-    System.out.println("TROPHY pieces="+pieces+" enchanted="+enchanted);
+    System.out.println("TROPHY pieces="+pieces+" enchanted="+enchanted+" boots="+boots+" striderBoots="+striderBoots+" lvls="+Arrays.toString(levels));
     if(Math.abs(pieces-1400)>60 || Math.abs(enchanted*2-pieces)>125)throw new AssertionError();
+    if(striderBoots<60 || levels[1]==0 || levels[2]==0 || levels[3]==0)
+      throw new AssertionError("viking strider boots missing: "+striderBoots+" "+Arrays.toString(levels));
     h.succeed();
   }
 }

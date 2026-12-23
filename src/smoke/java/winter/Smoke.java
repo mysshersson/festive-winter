@@ -796,7 +796,8 @@ public class Smoke {
         return i;
       }
     };
-    int emerald=0,swords=0,armor=0,gifts=0,ingots=0;
+    int emerald=0,swords=0,armor=0,gifts=0,ingots=0,cabinStrider1=0;
+    var striderHolder=l.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(HolidayLoot.STRIDER);
     var giftIds=new TreeSet<String>();
     var custom=new TreeSet<String>();
     for(int i=0;i<10000;i++){
@@ -818,8 +819,13 @@ public class Smoke {
           default->Set.of(Items.EMERALD,Items.DIAMOND,Items.GOLD_INGOT,Items.GOLDEN_APPLE,Items.ENCHANTED_GOLDEN_APPLE,Items.ENCHANTED_BOOK).contains(s.getItem());
         }))throw new AssertionError("treasure "+kind);
         int boxes=0;
+        boolean hasCabinStrider1=false;
         for(var item:items) {
           if(item.isEmpty() || item.getCount()>item.getMaxStackSize())throw new AssertionError(item);
+          if(kind.equals("cabin") && item.is(Items.ENCHANTED_BOOK)) {
+            var stored=item.get(DataComponents.STORED_ENCHANTMENTS);
+            if(stored!=null && stored.getLevel(striderHolder)==1) hasCabinStrider1=true;
+          }
           if(kind.equals("cabin") && item.is(Items.EMERALD_BLOCK) && item.getCount()>=2 && item.getCount()<=3) emerald++;
           if(item.is(Items.DIAMOND_SWORD)||item.is(Items.DIAMOND_AXE)) swords++;
           if(item.is(Items.DIAMOND_BOOTS)||item.is(Items.DIAMOND_HELMET)
@@ -829,6 +835,7 @@ public class Smoke {
             if(item.get(Winter.parcel)==null)throw new AssertionError("empty box");
           }
         }
+        if(kind.equals("cabin") && hasCabinStrider1) cabinStrider1++;
         if(kind.equals("gingerbread")&&boxes!=1)throw new AssertionError("bakery present");
         if((kind.equals("cabin")||kind.equals("sleigh")) && (boxes<1 || boxes>2))throw new AssertionError("box count");
       }
@@ -870,7 +877,8 @@ public class Smoke {
       if(drops.size()==1 && drops.getFirst().is(Items.NETHERITE_INGOT))ingots++;
     }
     if(ingots<850||ingots>1150||Math.abs(emerald-2000)>150||Math.abs(swords-2250)>200
-        ||Math.abs(armor-2250)>180)throw new AssertionError("rates "+ingots+" "+emerald+" "+swords+" "+armor);
+        ||Math.abs(armor-2250)>180||cabinStrider1<4750||cabinStrider1>5350)
+      throw new AssertionError("rates "+ingots+" "+emerald+" "+swords+" "+armor+" strider1="+cabinStrider1);
     for(var pool:HolidayLoot.Pool.values()){
       int[] samples=hist.get(pool);
       int total=Arrays.stream(samples).sum();
