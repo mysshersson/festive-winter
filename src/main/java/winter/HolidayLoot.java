@@ -98,6 +98,43 @@ class HolidayLoot {
     return InstrumentItem.create(GOAT_HORN,level.registryAccess().lookupOrThrow(Registries.INSTRUMENT).getOrThrow(key));
   }
 
+  // One expedition per hall, plus an independent hoard. No rerolls on reopening.
+  void expedition(List<ItemStack> out) {
+    switch (rng.nextInt(5)) {
+      case 0 -> { // fisherman
+        out.add(enchant(FISHING_ROD, rng.nextBoolean()?LURE:LUCK_OF_THE_SEA, count(1,3)));
+        out.add(stack(NAUTILUS_SHELL,1,3));
+        if (chance(60)) out.add(new ItemStack(SPRUCE_BOAT));
+      }
+      case 1 -> { // raider
+        out.add(new ItemStack(IRON_SPEAR));
+        out.add(stack(LEATHER,4,8));
+        if (chance(65)) out.add(stack(ARROW,8,18));
+      }
+      case 2 -> { // smith
+        out.add(new ItemStack(ANVIL));
+        out.add(stack(GOLD_INGOT,3,7));
+        if (chance(45)) out.add(stack(DIAMOND,1,3));
+      }
+      case 3 -> { // navigator
+        out.add(new ItemStack(SPRUCE_CHEST_BOAT));
+        out.add(stack(MAP,1,3));
+        if (chance(50)) out.add(stack(LEAD,1,2));
+      }
+      default -> { // skald
+        out.add(disc());
+        out.add(stack(BOOK,2,5));
+        if (chance(60)) out.add(stack(EXPERIENCE_BOTTLE,4,10));
+      }
+    }
+    if (chance(2)) {
+      var treasure = new ItemStack(DIAMOND_BLOCK);
+      treasure.set(DataComponents.CUSTOM_NAME,net.minecraft.network.chat.Component.literal("★ Клад ярла").withColor(0xFFD358));
+      out.add(treasure);
+      out.add(new ItemStack(ENCHANTED_GOLDEN_APPLE));
+    }
+  }
+
   void viking(List<ItemStack> out){
     for(int n=count(2,3);n>0;n--) out.add(switch(roll(Pool.FEAST)){
       case 0->stack(HONEY_BOTTLE,2,5);

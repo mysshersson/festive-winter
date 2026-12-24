@@ -20,6 +20,39 @@ import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 
 public class Smoke {
+  @GameTest(maxTicks=100)
+  public void buildQueue(GameTestHelper h) {
+    var l=h.getLevel();
+    int before=Scenery.pending.size();
+    var keys=new ArrayList<Long>();
+    try {
+      // Detached chunks exercise the same attachment and deduplication path without worldgen.
+      for(int i=0;i<300;i++){
+        var cp=new net.minecraft.world.level.ChunkPos(1700000+i,1700000);
+        var c=new net.minecraft.world.level.chunk.LevelChunk(l,cp);
+        var spot=new Scenery.Spot(l,new BlockPos(cp.getMinBlockX()+8,80,cp.getMinBlockZ()+8),"tree",i);
+        keys.add(cp.pack());
+        Scenery.enqueue(c,spot);
+        Scenery.enqueue(c,spot);
+        if(!Boolean.TRUE.equals(c.getAttached(Scenery.WAITING)))throw new AssertionError("marker");
+      }
+      if(Scenery.pending.size()!=before+300)throw new AssertionError("queue truncation or duplicate");
+    } finally {keys.forEach(Scenery.pending::remove);}
+    var c=l.getChunkAt(h.absolutePos(BlockPos.ZERO));
+    var cp=c.getPos();
+    var floor=new BlockPos(cp.getMinBlockX()+8,283,cp.getMinBlockZ()+8);
+    Scenery.enqueue(c,new Scenery.Spot(l,floor,"cabin",68));
+    h.runAfterDelay(1,()->{
+      if(!Scenery.pending.containsKey(cp.pack()))throw new AssertionError("unsliced cabin");
+    });
+    h.runAfterDelay(40,()->{
+      if(Scenery.pending.containsKey(cp.pack())||c.getAttached(Scenery.WAITING)!=null
+          ||!Scenery.Cabins.intact(c,floor))throw new AssertionError("queue completion");
+      System.out.println("QUEUE_OK 300 unique, staged cabin complete");
+      h.succeed();
+    });
+  }
+
   @GameTest
   public void architecture(GameTestHelper h) throws Exception { architecture(h,3); }
   void architecture(GameTestHelper h,int terrains) throws Exception {
@@ -48,7 +81,12 @@ public class Smoke {
         var spot=new Scenery.Spot(l,p,kind,154L+terrain,pier);
         if(!spot.loaded())throw new AssertionError("unloaded "+kind);
         long start=System.nanoTime();
-        spot.build();
+        var plan=BuildPlan.prepare(spot);
+        if(plan.advance(System.nanoTime()-1,192))throw new AssertionError("ignored deadline "+kind);
+        int slices=1;
+        while(!plan.advance(System.nanoTime()+1_000_000_000L,192))
+          if(++slices>90)throw new AssertionError("plan stalled "+kind);
+        if(kind.equals("cabin") && slices<2)throw new AssertionError("not sliced");
         long micros=(System.nanoTime()-start)/1000;
         if(Landmarks.KINDS.contains(kind) && !Landmarks.intact(chunk,p,kind))throw new AssertionError("index "+kind);
         if(micros>=50000)System.out.println("ARCH_SLOW "+kind+" "+terrain+" "+micros);
@@ -796,6 +834,9 @@ public class Smoke {
         return i;
       }
     };
+    int hoards=0;
+    var themes=List.of(Items.FISHING_ROD,Items.IRON_SPEAR,Items.ANVIL,Items.SPRUCE_CHEST_BOAT,Items.BOOK);
+    int[] counts=new int[themes.size()];
     int emerald=0,swords=0,armor=0,gifts=0,ingots=0,cabinStrider1=0;
     var striderHolder=l.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(HolidayLoot.STRIDER);
     var giftIds=new TreeSet<String>();
@@ -804,6 +845,15 @@ public class Smoke {
       for(String kind:List.of("cabin","sleigh","gingerbread","viking")){
         var items=kind.equals("cabin")?Scenery.cabinContents(l,rng):Landmarks.Builder.contents(l,kind,rng);
         if(items.size()>27 || items.size()<4)throw new AssertionError("slot count "+kind);
+        if(kind.equals("viking")){
+          int seen=0;
+          for(var stack:items){
+            int index=themes.indexOf(stack.getItem());
+            if(index>=0){counts[index]++;seen++;}
+            if(stack.is(Items.DIAMOND_BLOCK))hoards++;
+          }
+          if(seen!=1)throw new AssertionError("expedition "+seen);
+        }
         var filler=switch(kind){
           case "cabin"->Set.of(Items.PAPER,Items.STRING,Items.SNOWBALL,Items.STICK,Items.SPRUCE_PLANKS,Scenery.vanillaBlock("white_wool").asItem(),Scenery.RED_WOOL.asItem(),Items.GLASS_BOTTLE);
           case "sleigh"->Set.of(Items.SNOWBALL,Items.STRING,Items.STICK,Items.PAPER,Items.COAL);
@@ -876,6 +926,9 @@ public class Smoke {
       var drops=gen.hanging();
       if(drops.size()==1 && drops.getFirst().is(Items.NETHERITE_INGOT))ingots++;
     }
+    System.out.println("EXPEDITIONS "+Arrays.toString(counts)+" hoards="+hoards);
+    if(hoards<150||hoards>250||Arrays.stream(counts).anyMatch(n->n<1800||n>2200))
+      throw new AssertionError("expedition weights");
     if(ingots<850||ingots>1150||Math.abs(emerald-2000)>150||Math.abs(swords-2250)>200
         ||Math.abs(armor-2250)>180||cabinStrider1<4750||cabinStrider1>5350)
       throw new AssertionError("rates "+ingots+" "+emerald+" "+swords+" "+armor+" strider1="+cabinStrider1);

@@ -164,6 +164,19 @@ final class Landmarks extends SavedData {
     long minSq = (long) MIN_SPACING * MIN_SPACING;
     Map<Long, BlockPos> map =
         kind.equals("cabin") ? Scenery.Cabins.of(l).positions : of(l).sites.get(kind);
+    // Large pregenerated worlds: inspect only the chunks intersecting the spacing radius.
+    if (map != null && map.size()+Scenery.pending.size()>1089) {
+      for (int cx=(x-MIN_SPACING)>>4;cx<=(x+MIN_SPACING)>>4;cx++)
+        for (int cz=(z-MIN_SPACING)>>4;cz<=(z+MIN_SPACING)>>4;cz++) {
+          long key=ChunkPos.pack(cx,cz);
+          if (key==ignoreChunkKey) continue;
+          var other=map.get(key);
+          if (other!=null && nearby(other,x,z)) return true;
+          var queued=Scenery.pending.get(key);
+          if (queued!=null && queued.level==l && queued.kind.equals(kind) && nearby(queued.pos,x,z)) return true;
+        }
+      return false;
+    }
     if (map != null) {
       for (var entry : map.entrySet()) {
         if (entry.getKey() == ignoreChunkKey) continue;
@@ -172,7 +185,7 @@ final class Landmarks extends SavedData {
         if (dx * dx + dz * dz < minSq) return true;
       }
     }
-    for (Scenery.Spot spot : Scenery.pending) {
+    for (Scenery.Spot spot : Scenery.pending.values()) {
       if (!spot.kind.equals(kind) || spot.level != l) continue;
       long spotKey = ChunkPos.pack(spot.pos.getX() >> 4, spot.pos.getZ() >> 4);
       if (spotKey == ignoreChunkKey) continue;
@@ -180,6 +193,11 @@ final class Landmarks extends SavedData {
       if (dx * dx + dz * dz < minSq) return true;
     }
     return false;
+  }
+
+  private static boolean nearby(BlockPos pos,int x,int z) {
+    long dx=pos.getX()-x,dz=pos.getZ()-z;
+    return dx*dx+dz*dz < (long)MIN_SPACING*MIN_SPACING;
   }
 
   static boolean inland(Holder<net.minecraft.world.level.biome.Biome> b) {
@@ -262,6 +280,11 @@ final class Landmarks extends SavedData {
       case "viking" -> { b.hall(spot.coast); b.longhouse(spot.coast); }
       default -> throw new IllegalArgumentException(spot.kind);
     }
+    BuildPlan.submit(() -> finish(spot,b,c));
+  }
+
+  private static void finish(Scenery.Spot spot, Details b, LevelChunk c) {
+    var l = spot.level;
     b.loot(spot.kind, new Random(spot.seed));
     if(spot.kind.equals("viking")) Supplies.trophy(l,spot.pos,spot.seed);
     if (spot.kind.equals("sleigh")) {
@@ -325,9 +348,11 @@ final class Landmarks extends SavedData {
 
     void put(int x, int y, int z, BlockState state) {
       var target=base.offset(x,y,z);
-      if(level.setBlock(target,state,Block.UPDATE_CLIENTS) && state.is(Blocks.BARREL)
-          && level.getBlockEntity(target) instanceof net.minecraft.world.level.block.entity.BarrelBlockEntity barrel)
-        Supplies.bind(barrel,barrelPool,level.getSeed());
+      BuildPlan.write(target,state,() -> {
+        if(level.setBlock(target,state,Block.UPDATE_CLIENTS) && state.is(Blocks.BARREL)
+            && level.getBlockEntity(target) instanceof net.minecraft.world.level.block.entity.BarrelBlockEntity barrel)
+          Supplies.bind(barrel,barrelPool,level.getSeed());
+      });
     }
 
     void lamp(int x, int y, int z) {
@@ -344,7 +369,7 @@ final class Landmarks extends SavedData {
       for (int x = -w; x <= w; x++)
         for (int z = -d; z <= d; z++) {
           for (int y = -1; y >= -4; y--) {
-            if (level.getBlockState(base.offset(x, y, z)).isSolidRender()) break;
+            if (BuildPlan.read(level,base.offset(x, y, z)).isSolidRender()) break;
             put(x, y, z, foundation);
           }
           put(x, 0, z, floor);
@@ -359,7 +384,7 @@ final class Landmarks extends SavedData {
         for (int s : new int[] {-1, 1}) {
           int x = s * 2;
           if (z >= -4) {
-            if (!level.getBlockState(base.offset(x, -1, z)).isSolidRender())
+            if (!BuildPlan.read(level,base.offset(x, -1, z)).isSolidRender())
               put(x, -1, z, Blocks.SNOW_BLOCK);
             put(x, 0, z, copper);
           }
@@ -488,7 +513,7 @@ final class Landmarks extends SavedData {
         for (int side : new int[]{-1,1}) {
           if (z%3==0) {
             for (int n=2;n<=16;n++) {
-              if(level.getBlockState(base.offset(side*3,-n,z)).isSolidRender()) break;
+              if(BuildPlan.read(level,base.offset(side*3,-n,z)).isSolidRender()) break;
               put(side*3,-n,z,Blocks.DARK_OAK_LOG);
             }
           }
@@ -500,8 +525,8 @@ final class Landmarks extends SavedData {
       }
       for(int n=1;n<=16;n++){
         var at=base.offset(0,-n,-7);
-        if(level.getBlockState(at).isSolidRender()) break;
-        if(!level.getBlockState(at.south()).isSolidRender()) put(0,-n,-6,Blocks.DARK_OAK_LOG);
+        if(BuildPlan.read(level,at).isSolidRender()) break;
+        if(!BuildPlan.read(level,at.south()).isSolidRender()) put(0,-n,-6,Blocks.DARK_OAK_LOG);
         put(0,-n,-7,Blocks.LADDER.defaultBlockState().setValue(HorizontalDirectionalBlock.FACING,Direction.NORTH)
             .setValue(WATERLOGGED,!level.getFluidState(at).isEmpty()));
       }
@@ -612,18 +637,13 @@ final class Landmarks extends SavedData {
           contents.add(new ItemStack(Items.IRON_INGOT, 8 + rng.nextInt(9)));
           contents.add(new ItemStack(rng.nextBoolean() ? Items.COOKED_SALMON : Items.COOKED_COD,
               5 + rng.nextInt(6)));
-          contents.add(new ItemStack(Items.LEATHER, 4 + rng.nextInt(5)));
-          if (rng.nextBoolean()) contents.add(new ItemStack(Items.FISHING_ROD));
-          contents.add(new ItemStack(Items.SHIELD));
-          contents.add(new ItemStack(Items.IRON_SPEAR));
-          contents.add(new ItemStack(Items.SPRUCE_BOAT));
-          contents.add(new ItemStack(Items.GOLD_INGOT, 2 + rng.nextInt(5)));
+          pools.expedition(contents);
           if (rng.nextInt(5) == 0) contents.add(new ItemStack(Items.TRIDENT));
           pools.viking(contents);
           if (rng.nextInt(100)<30) contents.add(new ItemStack(items.get("thor_horn")));
         }
       }
-      if (!kind.equals("gingerbread")) contents.add(new ItemStack(Items.IRON_NUGGET, 3 + rng.nextInt(8)));
+      if (kind.equals("sleigh")) contents.add(new ItemStack(Items.IRON_NUGGET, 3 + rng.nextInt(8)));
       return contents;
     }
 

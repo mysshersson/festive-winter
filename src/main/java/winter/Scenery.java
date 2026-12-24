@@ -90,7 +90,62 @@ final class Scenery {
     return denominator > 0 && Math.floorMod(n, denominator) == 0;
   }
 
-  static final Queue<Spot> pending = new ArrayDeque<>();
+  // At most one entry per loaded chunk. Unstarted work survives unload and restart.
+  static final LinkedHashMap<Long,Spot> pending = new LinkedHashMap<>();
+  static final net.fabricmc.fabric.api.attachment.v1.AttachmentType<Boolean> WAITING =
+      net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry.createPersistent(id("pending_decor"),Codec.BOOL);
+  private static BuildPlan activeBuild;
+  private static final TicketType BUILD = new TicketType(600, TicketType.FLAG_LOADING);
+
+  static void enqueue(LevelChunk c, Spot spot) {
+    if (spot == null) return;
+    if (!spot.kind.equals("repair")) c.setAttached(WAITING, true);
+    pending.put(c.getPos().pack(),spot);
+  }
+
+  private static void finishBuild() {
+    if (activeBuild == null) return;
+    var first = pending.pollFirstEntry();
+    var plan = activeBuild;
+    activeBuild = null;
+    try {
+      plan.finish();
+    } finally {
+      first.getValue().level.getChunkSource().removeTicketWithRadius(BUILD,ChunkPos.unpack(first.getKey()),0);
+    }
+  }
+
+  private static void buildTick() {
+    if (pending.isEmpty()) return;
+    if (!on("decor")) {
+      finishBuild();
+      return;
+    }
+    long deadline = System.nanoTime()+3_000_000L;
+    int count = PerformanceGuard.mode==PerformanceGuard.Mode.NORMAL ? 2 : 1;
+    while (count-- > 0 && !pending.isEmpty() && System.nanoTime()-deadline < 0) {
+      var entry = pending.firstEntry();
+      Spot spot = entry.getValue();
+      if (!spot.loaded()) {
+        if (activeBuild != null) return;
+        pending.pollFirstEntry(); // marker remains on the unloaded chunk
+        continue;
+      }
+      if (activeBuild == null) {
+        var c = spot.level.getChunkAt(spot.pos);
+        if (!spot.kind.equals("repair")) c.removeAttached(WAITING);
+        if (!spot.kind.equals("cabin") && !Landmarks.KINDS.contains(spot.kind)) {
+          pending.pollFirstEntry();
+          spot.build();
+          continue;
+        }
+        spot.level.getChunkSource().addTicketWithRadius(BUILD,c.getPos(),0);
+        activeBuild = BuildPlan.prepare(spot);
+      }
+      if (!activeBuild.advance(deadline,192)) return;
+      finishBuild();
+    }
+  }
 
   // Only eligible loaded chunks are tracked. Empty means the terrain rejected the cane.
   private static final Map<Long, Optional<BlockPos>> loadedCanes = new HashMap<>();
@@ -117,25 +172,27 @@ final class Scenery {
           if (!roll(hash, cfg.cabin_one_in) && roll(mix(hash), cfg.candy_one_in)) {
             loadedCanes.put(key, generated ? Optional.empty() : findCane(c, hash));
           }
-          if (!generated) {
+          if (generated || c.getAttached(WAITING) != null) {
+            if (on("decor")) {
+              var candidate = choose(l,c);
+              if (candidate == null) c.removeAttached(WAITING);
+              else enqueue(c,candidate);
+            }
+          } else {
             Landmarks.of(l).validate(c);
             var index = Cabins.of(l);
             index.inspect(c);
             var floor = index.positions.get(key);
-            if (floor != null && on("decor") && pending.size() < 256)
-              pending.add(new Spot(l, floor, "repair", 0));
-            return;
-          }
-          if (!on("decor")) return;
-          Spot spot = choose(l, c);
-          if (spot != null && pending.size() < 256) {
-            pending.add(spot);
+            if (floor != null && on("decor")) enqueue(c,new Spot(l,floor,"repair",0));
           }
         });
 
     ServerChunkEvents.CHUNK_UNLOAD.register((l, c) -> {
       if (l.dimension() == Level.OVERWORLD) {
-        loadedCanes.remove(c.getPos().pack());
+        long key = c.getPos().pack();
+        if (activeBuild != null && pending.firstEntry().getKey() == key) finishBuild();
+        pending.remove(key);
+        loadedCanes.remove(key);
         Landmarks.of(l).validate(c);
         Cabins.of(l).validate(c);
       }
@@ -144,25 +201,10 @@ final class Scenery {
     ServerTickEvents.END_SERVER_TICK.register(
         s -> {
           if (probe != null) probe.tick();
-          if (pending.isEmpty()) return;
-          if (!on("decor")) {
-            pending.clear();
-            return;
-          }
-          int limit =
-              switch (PerformanceGuard.mode) {
-                case NORMAL -> 2;
-                case REDUCED, MINIMAL -> 1;
-              };
-          long start=System.nanoTime();
-          while (limit-- > 0 && !pending.isEmpty()) {
-            Spot spot = pending.poll();
-            if (spot != null && spot.loaded()) {
-              spot.build();
-              if(System.nanoTime()-start>=3_000_000L)break;
-            }
-          }
+          buildTick();
         });
+    ServerLifecycleEvents.BEFORE_SAVE.register((server,flush,force) -> finishBuild());
+    ServerLifecycleEvents.SERVER_STOPPING.register(server -> finishBuild());
 
     UseBlockCallback.EVENT.register(
         (player, world, hand, hit) -> {
@@ -415,7 +457,7 @@ final class Scenery {
         }
         case "cabin" -> {
           buildCabin(level, pos, seed);
-          Cabins.of(level).record(level.getChunkAt(pos), pos);
+          BuildPlan.submit(() -> Cabins.of(level).record(level.getChunkAt(pos), pos));
         }
         case "tree" -> {
           if (treeFits(level.getChunkAt(pos), pos)) buildTree(level, pos);
@@ -460,7 +502,7 @@ final class Scenery {
       for (int dz = -3; dz <= 5; dz++) {
         for (int dy = -1; dy >= -4; dy--) {
           BlockPos p = origin.offset(dx, dy, dz);
-          if (l.getBlockState(p).isSolidRender()) break;
+          if (BuildPlan.read(l,p).isSolidRender()) break;
           set(l, p, weatheredStone(rng));
         }
         boolean border = Math.abs(dx) == 4 || dz == -3 || dz == 5;
@@ -480,7 +522,7 @@ final class Scenery {
       for (int dz = -5; dz <= -4; dz++) {
         for (int dy = -1; dy >= -4; dy--) {
           BlockPos p = origin.offset(dx, dy, dz);
-          if (l.getBlockState(p).isSolidRender()) break;
+          if (BuildPlan.read(l,p).isSolidRender()) break;
           set(l, p, weatheredStone(rng));
         }
         boolean porchCorner = Math.abs(dx) == 2 && dz == -5;
@@ -777,15 +819,16 @@ final class Scenery {
     // Festive Supply Barrel (right-back corner)
     BlockPos barrelPos = origin.offset(3, 1, 3);
     set(l, barrelPos, Blocks.BARREL.defaultBlockState());
-    if (l.getBlockEntity(barrelPos) instanceof BarrelBlockEntity barrel) {
-      Supplies.bind(barrel,"cabin",seed);
-    }
+    BuildPlan.submit(() -> {
+      if (l.getBlockEntity(barrelPos) instanceof BarrelBlockEntity barrel)
+        Supplies.bind(barrel,"cabin",seed);
+    });
 
     decorateCabin(l, origin);
     festiveFacade(l, origin);
     detail.chalet();
-    Gifts.santaBox(l, origin.offset(2, 1, -2), seed,HolidayLoot.Pool.CABIN);
-    Gifts.santaBox(l, origin.offset(-3, 1, -2), ~seed,HolidayLoot.Pool.CABIN);
+    BuildPlan.submit(() -> Gifts.santaBox(l, origin.offset(2, 1, -2), seed,HolidayLoot.Pool.CABIN));
+    BuildPlan.submit(() -> Gifts.santaBox(l, origin.offset(-3, 1, -2), ~seed,HolidayLoot.Pool.CABIN));
 
     // Treasure Chest (beside fireplace at (2, 1, 4) with valuable vanilla loot + music discs!)
     BlockPos chestPos = origin.offset(2, 1, 4);
@@ -793,9 +836,11 @@ final class Scenery {
         l,
         chestPos,
         Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.NORTH));
-    if (l.getBlockEntity(chestPos) instanceof ChestBlockEntity chest) {
-      scatterIntoContainer(chest,cabinContents(l,rng),rng);
-    }
+    BuildPlan.submit(() -> {
+      if (l.getBlockEntity(chestPos) instanceof ChestBlockEntity chest) {
+        scatterIntoContainer(chest,cabinContents(l,rng),rng);
+      }
+    });
   }
 
   private static BlockState joined(BlockState state, boolean alongX) {
@@ -1063,7 +1108,7 @@ final class Scenery {
   }
 
   private static void set(ServerLevel l, BlockPos pos, BlockState state) {
-    l.setBlock(pos, state, PLACE_FLAGS);
+    BuildPlan.write(pos, state, () -> l.setBlock(pos, state, PLACE_FLAGS));
   }
 
   static final class Cabins extends SavedData {
@@ -1202,9 +1247,8 @@ final class Scenery {
           return;
         }
       }
-      for (Spot spot : pending)
-        if (spot.kind.equals(kind) && spot.pos.getX() >> 4 == active.x()
-            && spot.pos.getZ() >> 4 == active.z()) return;
+      var queued = pending.get(active.pack());
+      if (queued != null && queued.kind.equals(kind)) return;
       if (kind.equals("viking")) vikingMisses.add(active.pack());
       else misses.add(active.pack());
       if (vikingMisses.size()>2048) vikingMisses.removeFirst();

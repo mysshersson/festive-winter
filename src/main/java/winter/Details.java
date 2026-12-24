@@ -57,7 +57,7 @@ final class Details extends Landmarks.Builder {
 
   void foot(int x,int z,Block material){
     for(int y=-1;y>=-6;y--){
-      if(level.getBlockState(base.offset(x,y,z)).isSolidRender())break;
+      if(BuildPlan.read(level,base.offset(x,y,z)).isSolidRender())break;
       put(x,y,z,material);
     }
   }
@@ -66,7 +66,7 @@ final class Details extends Landmarks.Builder {
     for(int x=-w;x<=w;x++) for(int z=start;z<=end;z++){
       foot(x,z,material);
       put(x,0,z,Math.abs(x)<=1?material:SNOW_BLOCK);
-      for(int y=1;y<=5;y++) if(!level.isEmptyBlock(base.offset(x,y,z)))put(x,y,z,AIR);
+      for(int y=1;y<=5;y++) if(!BuildPlan.read(level,base.offset(x,y,z)).isAir())put(x,y,z,AIR);
     }
   }
 
@@ -202,8 +202,8 @@ final class Details extends Landmarks.Builder {
     put(-3,2,-6,FIR);
     put(-4,3,-5,SNOW);
     put(-3,3,-6,Scenery.RED_WOOL);
-    Hanging.place(level,base.offset(-4,1,-5));
-    Hanging.place(level,base.offset(-3,1,-6));
+    BuildPlan.submit(() -> Hanging.place(level,base.offset(-4,1,-5)));
+    BuildPlan.submit(() -> Hanging.place(level,base.offset(-3,1,-6)));
   }
 
   void bakery(long seed){
@@ -249,8 +249,8 @@ final class Details extends Landmarks.Builder {
     wax(2,2,0,"pink",2);
     put(2,1,2,SMOKER.defaultBlockState().setValue(HORIZONTAL_FACING,Direction.NORTH));
     put(2,2,2,BRICKS);
-    Gifts.santaBox(level,base.offset(-2,1,-2),seed,HolidayLoot.Pool.SLEIGH);
-    Hanging.place(level,base.offset(1,1,2));
+    BuildPlan.submit(() -> Gifts.santaBox(level,base.offset(-2,1,-2),seed,HolidayLoot.Pool.SLEIGH));
+    BuildPlan.submit(() -> Hanging.place(level,base.offset(1,1,2)));
   }
 
   void prepareSled(){
@@ -258,10 +258,10 @@ final class Details extends Landmarks.Builder {
       for(int z=-5;z<=7;z++){
         foot(2*s,z,SNOW_BLOCK);
         if(z>=6)put(s*2,0,z,PACKED_ICE);
-        for(int y=1;y<=3;y++)if(!level.isEmptyBlock(base.offset(s*2,y,z)))put(s*2,y,z,AIR);
+        for(int y=1;y<=3;y++)if(!BuildPlan.read(level,base.offset(s*2,y,z)).isAir())put(s*2,y,z,AIR);
       }
       for(int z=-5;z<=5;z++)for(int x=0;x<=1;x++){
-        if(level.getBlockState(base.offset(s*x,1,z)).is(Blocks.SNOW))put(s*x,1,z,AIR);
+        if(BuildPlan.read(level,base.offset(s*x,1,z)).is(Blocks.SNOW))put(s*x,1,z,AIR);
       }
     }
     for(int z=-7;z<=-5;z++) for(int x=-2;x<=2;x++)for(int y=1;y<=4;y++)put(x,y,z,AIR);
@@ -294,7 +294,7 @@ final class Details extends Landmarks.Builder {
     put(0,4,2,Scenery.RED_WOOL);
     put(0,5,2,HONEYCOMB_BLOCK);
     put(0,6,5,HONEYCOMB_BLOCK);
-    Hanging.place(level,base.offset(0,3,3));
+    BuildPlan.submit(() -> Hanging.place(level,base.offset(0,3,3)));
   }
 
   void tree(){
@@ -317,6 +317,6 @@ final class Details extends Landmarks.Builder {
     }
     put(0,7,0,GLOWSTONE);
     put(0,8,0,vanillaBlock("yellow_stained_glass"));
-    Hanging.place(level,base.offset(1,1,-1));
+    BuildPlan.submit(() -> Hanging.place(level,base.offset(1,1,-1)));
   }
 }
