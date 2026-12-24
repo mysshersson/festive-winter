@@ -39,21 +39,37 @@ public class FocusedSmoke {
       p.setPos(at.getX()+.5,at.getY()+1,at.getZ()+.5);
       double base=p.getAttributeValue(Attributes.MOVEMENT_SPEED);
       for(int n=1;n<=3;n++){
-        var boots=new ItemStack(Items.IRON_BOOTS);
+        var boots=new ItemStack(n==3?Items.NETHERITE_BOOTS:Items.IRON_BOOTS);
         boots.enchant(enchant,n);
+        var ctx=p.connection.getPacketContext();
+        var view=eu.pb4.polymer.core.api.item.PolymerItemUtils.getPolymerItemStack(boots,ctx,l.registryAccess());
+        if(!view.is(Items.LEATHER_BOOTS))throw new AssertionError("prediction "+view);
+        for(var type:List.of(net.minecraft.core.component.DataComponents.ITEM_MODEL,
+            net.minecraft.core.component.DataComponents.EQUIPPABLE,net.minecraft.core.component.DataComponents.MAX_DAMAGE,
+            net.minecraft.core.component.DataComponents.ATTRIBUTE_MODIFIERS))
+          if(!Objects.equals(view.get(type),boots.get(type)))throw new AssertionError("lost "+type);
+        var restored=eu.pb4.polymer.core.api.item.PolymerItemUtils.getRealItemStack(view,ctx,l.registryAccess());
+        if(!ItemStack.matches(boots,restored))throw new AssertionError("round trip "+restored);
         p.setItemSlot(EquipmentSlot.FEET,boots);
-        if(!net.minecraft.world.level.block.PowderSnowBlock.canEntityWalkOnPowderSnow(p))throw new AssertionError("powder");
+        if(p.canFreeze()||!net.minecraft.world.level.block.PowderSnowBlock.canEntityWalkOnPowderSnow(p))throw new AssertionError("powder");
         for(var block:List.of(Blocks.SNOW_BLOCK,Blocks.ICE,Blocks.PACKED_ICE,Blocks.BLUE_ICE,Blocks.POWDER_SNOW,Blocks.STONE)){
           l.setBlock(at,block.defaultBlockState(),2);
           EnchantmentHelper.runLocationChangedEffects(l,p);
           double speed=p.getAttributeValue(Attributes.MOVEMENT_SPEED);
-          if(Math.abs(speed/base-(block==Blocks.STONE?1:1+.15*n))>.001||boots.getDamageValue()!=0)
+          if(Math.abs(speed/base-(block==Blocks.STONE?1:1+(.0405+.0105*(n-1))/base))>.001||boots.getDamageValue()!=0)
             throw new AssertionError("speed "+block+" "+n+" "+speed+"/"+base);
         }
       }
       l.setBlock(at.above(),Blocks.SNOW.defaultBlockState(),2);
       EnchantmentHelper.runLocationChangedEffects(l,p);
-      if(Math.abs(p.getAttributeValue(Attributes.MOVEMENT_SPEED)/base-1.45)>.001)throw new AssertionError("thin snow");
+      if(Math.abs(p.getAttributeValue(Attributes.MOVEMENT_SPEED)-base-.0615)>.001)throw new AssertionError("thin snow");
+      var plain=new ItemStack(Items.NETHERITE_BOOTS);
+      var visible=eu.pb4.polymer.core.api.item.PolymerItemUtils.getPolymerItemStack(
+          plain,p.connection.getPacketContext(),l.registryAccess());
+      p.setItemSlot(EquipmentSlot.FEET,plain);
+      if(!visible.is(Items.NETHERITE_BOOTS)||!p.canFreeze()
+          ||net.minecraft.world.level.block.PowderSnowBlock.canEntityWalkOnPowderSnow(p))
+        throw new AssertionError("plain boots got snow protection");
       System.out.println("TRAVEL_OK");
     }finally{l.getServer().getPlayerList().remove(p);}
     h.succeed();

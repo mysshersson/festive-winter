@@ -25,11 +25,11 @@
           "type": "minecraft:attribute",
           "id": "festive_winter:snow_strider",
           "attribute": "minecraft:movement_speed",
-          "operation": "add_multiplied_base",
+          "operation": "add_value",
           "amount": {
             "type": "minecraft:linear",
-            "base": 0.15,
-            "per_level_above_first": 0.15
+            "base": 0.0405,
+            "per_level_above_first": 0.0105
           }
         },
         "requirements": {

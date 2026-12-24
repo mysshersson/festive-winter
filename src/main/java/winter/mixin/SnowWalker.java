@@ -11,7 +11,6 @@ abstract class SnowWalker {
   @Inject(method="canEntityWalkOnPowderSnow",at=@At("RETURN"),cancellable=true)
   private static void winterWalk(Entity entity,CallbackInfoReturnable<Boolean> result){
     if(!result.getReturnValueZ() && entity instanceof net.minecraft.world.entity.player.Player player)
-      for(var enchant:player.getItemBySlot(EquipmentSlot.FEET).getEnchantments().keySet())
-        if(enchant.is(winter.ReturnGlobe.STRIDER)) {result.setReturnValue(true);return;}
+      if(winter.SnowStrider.active(player.getItemBySlot(EquipmentSlot.FEET))) result.setReturnValue(true);
   }
 }

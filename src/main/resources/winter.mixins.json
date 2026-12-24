@@ -1,1 +1,1 @@
-{"required":true,"package":"winter.mixin","compatibilityLevel":"JAVA_25","mixins":["ClimatePreset","SnowLimit","SnowWalker","TableRemoval"],"injectors":{"defaultRequire":1}}
+{"required":true,"package":"winter.mixin","compatibilityLevel":"JAVA_25","mixins":["ClimatePreset","SnowLimit","SnowWalker","SnowWarmth","TableRemoval"],"injectors":{"defaultRequire":1}}
