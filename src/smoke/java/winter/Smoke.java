@@ -1514,12 +1514,31 @@ public class Smoke {
           throw new AssertionError("Expected 3D present_" + color + " model, got " + client.get(DataComponents.ITEM_MODEL));
         }
       }
-      // Verify /festive give all gives all 16 custom items cleanly
+      // All individual relics must also be present in both complete kits.
       int gave = Winter.giveAllItems(src, testPlayer);
-      if (gave != 16 || testPlayer.getInventory().countItem(Winter.items.get("thor_horn")) != 1
+      if (gave != 22 || testPlayer.getInventory().countItem(Winter.items.get("thor_horn")) != 1
           || testPlayer.getInventory().countItem(Winter.items.get("return_snowglobe")) != 1
           || testPlayer.getInventory().countItem(Winter.items.get("gift")) != 4) {
         throw new AssertionError("giveAllItems failed: gave=" + gave);
+      }
+      var inv=testPlayer.getInventory();
+      for(var entry:Winter.items.entrySet())
+        if(entry.getValue() instanceof NordicItem && inv.countItem(entry.getValue())!=1)
+          throw new AssertionError("missing "+entry.getKey());
+      var op=src.withEntity(testPlayer);
+      server.getCommands().performPrefixedCommand(op,"/festive give fimbulvetr_astrolabe");
+      server.getCommands().performPrefixedCommand(op,"/festive give bifrost_shard 4 @s");
+      server.getCommands().performPrefixedCommand(op,"/festive give present_blue");
+      server.getCommands().performPrefixedCommand(op,"/festive give cocoa 3");
+      if(inv.countItem(Winter.items.get("fimbulvetr_astrolabe"))!=2
+          ||inv.countItem(Winter.items.get("bifrost_shard"))!=5
+          ||inv.countItem(Winter.items.get("gift"))!=5||inv.countItem(Winter.items.get("cocoa"))!=4)
+        throw new AssertionError("single give");
+      for(String cmd:List.of("give all","giveall @s")){
+        inv.clearContent();
+        server.getCommands().performPrefixedCommand(op,"/festive "+cmd);
+        if(inv.countItem(Winter.items.get("mimir_vessel"))!=1||inv.countItem(Winter.items.get("gift"))!=4)
+          throw new AssertionError(cmd);
       }
     } finally {
       h.getLevel().getServer().getPlayerList().remove(testPlayer);
@@ -1604,6 +1623,7 @@ public class Smoke {
     h.succeed();
   }
 }
+
 
 
 

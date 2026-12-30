@@ -141,35 +141,8 @@ public class Winter implements net.fabricmc.api.ModInitializer {
 
   static int giveAllItems(net.minecraft.commands.CommandSourceStack src, ServerPlayer target) {
     List<ItemStack> kit = new ArrayList<>();
-    kit.add(FestiveBook.createBookStack());
-    for (String key :
-        List.of(
-            "cocoa",
-            "gingerbread",
-            "pudding",
-            "mandarin",
-            "candy",
-            "red",
-            "blue",
-            "green",
-            "gold",
-            "return_snowglobe",
-            "thor_horn")) {
-      Item item = items.get(key);
-      if (item != null) kit.add(new ItemStack(item));
-    }
-    // Give all 4 colored 3D gift boxes as real openable/placeable parcels
-    for (String color : HolidayLoot.WRAPS) {
-      kit.add(
-          new Parcel(
-                  "Санта",
-                  "",
-                  "С праздником!",
-                  0L,
-                  List.of(new ItemStack(items.get("gingerbread"), 2)),
-                  color)
-              .wrap());
-    }
+    for (String key : FestiveGive.SINGLE) kit.add(FestiveGive.create(key));
+    for (String color : HolidayLoot.WRAPS) kit.add(FestiveGive.create("present_" + color));
     for (ItemStack stack : kit) {
       give(target, stack);
     }
@@ -333,48 +306,8 @@ public class Winter implements net.fabricmc.api.ModInitializer {
                                         false);
                                 return 1;
                               }))
-                  .then(
-                      literal("give")
-                          .requires(
-                              hasPermission(
-                                  net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS))
-                          .then(
-                              literal("all")
-                                  .executes(
-                                      c ->
-                                          giveAllItems(
-                                              c.getSource(),
-                                              c.getSource().getPlayerOrException()))
-                                  .then(
-                                      argument(
-                                              "player",
-                                              net.minecraft.commands.arguments.EntityArgument
-                                                  .player())
-                                          .executes(
-                                              c ->
-                                                  giveAllItems(
-                                                      c.getSource(),
-                                                      net.minecraft.commands.arguments.EntityArgument
-                                                          .getPlayer(c, "player"))))))
-                  .then(
-                      literal("giveall")
-                          .requires(
-                              hasPermission(
-                                  net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS))
-                          .executes(
-                              c ->
-                                  giveAllItems(
-                                      c.getSource(), c.getSource().getPlayerOrException()))
-                          .then(
-                              argument(
-                                      "player",
-                                      net.minecraft.commands.arguments.EntityArgument.player())
-                                  .executes(
-                                      c ->
-                                          giveAllItems(
-                                              c.getSource(),
-                                              net.minecraft.commands.arguments.EntityArgument
-                                                  .getPlayer(c, "player")))))
+                  .then(FestiveGive.command())
+                  .then(FestiveGive.all("giveall"))
                   .then(
                       literal("locate")
                           .requires(
@@ -452,5 +385,6 @@ record Active(String module) implements LootItemCondition {
     return on(module);
   }
 }
+
 
 

@@ -62,6 +62,16 @@
 Готовый JAR лежит в `build/libs/festive-winter-<version>.jar`.
 Ресурспак и готовые релизы публикуются в разделе **Releases**.
 
+## Выдача предметов · 0.12.2
+
+Операторам уровня 2 доступны команды с автодополнением. Введите `/festive give ` и нажмите Tab для выбора предмета. Количество от 1 до 64, по умолчанию 1. Для другого игрока укажите количество и затем имя.
+
+- `/festive give fimbulvetr_astrolabe` — выдать себе астролябию.
+- `/festive give bifrost_shard 4` — выдать себе четыре осколка.
+- `/festive give mimir_vessel 1 Alex` — выдать сосуд игроку Alex.
+- `/festive give present_blue` — выдать синий подарок с пряниками.
+- `/festive give all [игрок]` и `/festive giveall [игрок]` — весь набор из 22 предметов, включая шесть северных.
+
 ## Книга рецептов · 0.12.1
 
 При входе на сервер пять рецептов северных реликвий открываются в книге верстака. Если ингредиентов пока нет, включите показ всех рецептов.
@@ -95,4 +105,5 @@
 - `/festivedebug cooldown reset` сбрасывает общий кулдаун и таймеры предметов в инвентаре исполнителя
 
 Серверный API `winter.api.FimbulvetrApi` предоставляет статические методы `isActive()`, `getRemainingSeconds()` и `clearFrostbiteAndGrantWarmth(net.minecraft.server.level.ServerPlayer player, int immunitySeconds)`. Вызывайте последний метод в потоке сервера.
+
 
