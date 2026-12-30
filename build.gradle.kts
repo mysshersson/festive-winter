@@ -1,5 +1,5 @@
 plugins { id("net.fabricmc.fabric-loom") version "1.20.2" }
-version = "0.12.0"
+version = "0.12.1"
 group = "winter"
 repositories { maven("https://maven.nucleoid.xyz/"); mavenCentral() }
 dependencies {
@@ -27,3 +27,4 @@ dependencies {
  testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
 }
 tasks.test { useJUnitPlatform() }
+

@@ -61,6 +61,7 @@ final class FestiveBook {
               }
             });
     items.put("guide_book", guideBook);
+    net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.JOIN.register(NordicPages::unlock);
   }
 
   static ItemStack createBookStack() {
@@ -78,7 +79,7 @@ final class FestiveBook {
         DataComponents.LORE,
         new ItemLore(
             List.of(
-                Component.literal("Рецепты угощений, подарков и Тайного Санты")
+                Component.literal("Рецепты, Тайный Санта и буря Фимбульветра")
                     .withStyle(s -> s.withItalic(false).withColor(TextColor.fromRgb(0xB8D8F8))),
                 Component.empty(),
                 Component.literal("▸ ПКМ — открыть справочник")
@@ -147,7 +148,7 @@ final class FestiveBook {
   }
 
   static void openGui(ServerPlayer player) {
-    SimpleGui gui = new SimpleGui(MenuType.GENERIC_9x4, player, false);
+    SimpleGui gui = new SimpleGui(MenuType.GENERIC_9x5, player, false);
     gui.setTitle(
         Component.literal("❄ Зимняя книга праздников")
             .withStyle(s -> s.withColor(TextColor.fromRgb(0x1B3A6B))));
@@ -161,11 +162,11 @@ final class FestiveBook {
             .setName(Component.empty())
             .build();
 
-    for (int slot = 0; slot < 36; slot++) {
+    for (int slot = 0; slot < 45; slot++) {
       int r = slot / 9;
       int c = slot % 9;
-      if (r == 0 || r == 3 || c == 0 || c == 8) {
-        boolean corner = (r == 0 || r == 3) && (c == 0 || c == 8);
+      if (r == 0 || r == 4 || c == 0 || c == 8) {
+        boolean corner = (r == 0 || r == 4) && (c == 0 || c == 8);
         gui.setSlot(slot, corner ? whitePane : bluePane);
       }
     }
@@ -337,9 +338,9 @@ final class FestiveBook {
             .addLoreLine(styled("• /santa claim — забрать подарок после дедлайна", 0xFF922B, false))
             .build());
 
-    // Bottom info + Close
+    NordicPages.row(gui, player);
     gui.setSlot(
-        31,
+        40,
         new GuiElementBuilder(Items.BOOK)
             .setName(styled("📖 Справочник Festive Winter", 0x74C0FC, true))
             .addLoreLine(styled("Крафт книги: Книга + Еловый саженец", 0xC9D6E3, false))
@@ -347,7 +348,7 @@ final class FestiveBook {
             .build());
 
     gui.setSlot(
-        34,
+        43,
         new GuiElementBuilder(Items.BARRIER)
             .setName(styled("✖ Закрыть", 0xFF6B6B, false))
             .setCallback(() -> gui.close())
@@ -365,3 +366,4 @@ final class FestiveBook {
     return b.build();
   }
 }
+

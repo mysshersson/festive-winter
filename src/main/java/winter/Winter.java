@@ -314,7 +314,7 @@ public class Winter implements net.fabricmc.api.ModInitializer {
                                 } else {
                                   c.getSource()
                                       .sendSuccess(
-                                          () -> Component.literal("Festive Winter recipes: cocoa, gingerbread, pudding, red/blue/green/gold, guide_book"),
+                                          () -> Component.literal("Festive Winter recipes: cocoa, gingerbread, pudding, red/blue/green/gold, guide_book, " + String.join(", ", NordicPages.RECIPES)),
                                           false);
                                 }
                                 return 1;
@@ -452,4 +452,5 @@ record Active(String module) implements LootItemCondition {
     return on(module);
   }
 }
+
 

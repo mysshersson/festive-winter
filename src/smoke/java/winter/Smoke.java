@@ -28,6 +28,22 @@ public class Smoke {
     var state=WinterState.of(s);
     long ready=state.ready;
     try {
+      NordicPages.unlock(p);
+      NordicPages.unlock(p);
+      for(String name:NordicPages.RECIPES){
+        var key=NordicPages.key(name);
+        if(!p.getRecipeBook().contains(key))throw new AssertionError("locked recipe "+name);
+        var recipe=(net.minecraft.world.item.crafting.ShapedRecipe)s.getRecipeManager().byKey(key).orElseThrow().value();
+        var page=NordicPages.recipe(p,name);
+        for(int i=0;i<9;i++){
+          var icon=page.getGuiElement(10+i/3*9+i%3).getItemStack();
+          if(!recipe.getIngredients().get(i).orElseThrow().test(icon))throw new AssertionError("grid "+name+" "+i);
+        }
+        if(!page.getGuiElement(24).getItemStack().is(Winter.items.get(name)))throw new AssertionError("result "+name);
+      }
+      var storm=NordicPages.storm(p);
+      for(int slot:new int[]{4,11,13,15,29,31,33,37,43})
+        if(storm.getGuiElement(slot)==null)throw new AssertionError("storm "+slot);
       state.ready=0;
       for(var i:Winter.items.values())if(i instanceof NordicItem){
         var view=eu.pb4.polymer.core.api.item.PolymerItemUtils.getPolymerItemStack(
@@ -1588,6 +1604,7 @@ public class Smoke {
     h.succeed();
   }
 }
+
 
 
 
