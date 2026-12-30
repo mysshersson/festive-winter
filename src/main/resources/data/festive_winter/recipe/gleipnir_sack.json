@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "ANA",
+    "ECE",
+    "ANA"
+  ],
+  "key": {
+    "A": "festive_winter:bifrost_shard",
+    "N": "minecraft:netherite_ingot",
+    "E": "minecraft:echo_shard",
+    "C": "minecraft:shulker_box"
+  },
+  "result": {
+    "id": "festive_winter:gleipnir_sack"
+  }
+}

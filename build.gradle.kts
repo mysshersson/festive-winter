@@ -1,5 +1,5 @@
 plugins { id("net.fabricmc.fabric-loom") version "1.20.2" }
-version = "0.11.7"
+version = "0.12.0"
 group = "winter"
 repositories { maven("https://maven.nucleoid.xyz/"); mavenCentral() }
 dependencies {
@@ -21,3 +21,9 @@ if (project.hasProperty("smoke")) {
  loom.runs.named("server") { vmArg("-Dfabric-api.gametest"); vmArg("-XX:ActiveProcessorCount=2"); runDir("build/smoke") }
 }
 
+
+dependencies {
+ testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+ testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
+}
+tasks.test { useJUnitPlatform() }

@@ -210,6 +210,7 @@ public class Table extends Block
       int left = data.plates.getOrDefault(k, 0);
       if (left <= 0) return;
       p.getFoodData().eat(4, .6f);
+      if (p instanceof net.minecraft.server.level.ServerPlayer serverPlayer) Frost.warm(serverPlayer, EndgameConfig.C.warmthSeconds);
       if (left == 1) {
         data.plates.remove(k);
         l.removeBlock(pos, false);
@@ -252,3 +253,4 @@ public class Table extends Block
     return InteractionResult.SUCCESS;
   }
 }
+

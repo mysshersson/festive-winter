@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "ACA",
+    "NSN",
+    "IPI"
+  ],
+  "key": {
+    "A": "minecraft:amethyst_shard",
+    "C": "minecraft:clock",
+    "N": "minecraft:netherite_ingot",
+    "S": "minecraft:nether_star",
+    "P": "minecraft:spyglass",
+    "I": "minecraft:blue_ice"
+  },
+  "result": {
+    "id": "festive_winter:fimbulvetr_astrolabe"
+  }
+}

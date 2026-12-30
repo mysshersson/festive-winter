@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "DHD",
+    "ECE",
+    "DOD"
+  ],
+  "key": {
+    "D": "minecraft:diamond",
+    "H": "minecraft:heart_of_the_sea",
+    "E": "minecraft:echo_shard",
+    "O": "minecraft:ender_eye",
+    "C": "minecraft:soul_lantern"
+  },
+  "result": {
+    "id": "festive_winter:heimdall_lantern"
+  }
+}

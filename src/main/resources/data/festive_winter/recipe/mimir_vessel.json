@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "GAG",
+    "ABA",
+    "LAL"
+  ],
+  "key": {
+    "A": "minecraft:amethyst_shard",
+    "G": "minecraft:glass",
+    "L": "minecraft:lapis_lazuli",
+    "B": "minecraft:glass_bottle"
+  },
+  "result": {
+    "id": "festive_winter:mimir_vessel"
+  }
+}

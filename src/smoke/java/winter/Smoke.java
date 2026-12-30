@@ -1,6 +1,7 @@
 package winter;
 
 import java.util.*;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.alchemy.PotionContents;
@@ -20,6 +21,87 @@ import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 
 public class Smoke {
+  @GameTest public void nordic(GameTestHelper h) {
+    var l=h.getLevel(); var s=l.getServer();
+    var p=h.makeMockServerPlayerInLevel();
+    long original=s.overworld().getOverworldClockTime();
+    var state=WinterState.of(s);
+    long ready=state.ready;
+    try {
+      state.ready=0;
+      for(var i:Winter.items.values())if(i instanceof NordicItem){
+        var view=eu.pb4.polymer.core.api.item.PolymerItemUtils.getPolymerItemStack(
+            new ItemStack(i),p.connection.getPacketContext(),l.registryAccess());
+        if(view.isEmpty()||view.get(DataComponents.LORE)==null)throw new AssertionError("polymer "+i);
+      }
+      var vessel=new ItemStack(Winter.items.get("mimir_vessel"));
+      p.setExperienceLevels(30);p.setExperiencePoints(0);
+      var item=(NordicItem)vessel.getItem();
+      item.vessel(p,vessel,NordicItem.data(vessel));
+      if(p.experienceLevel!=0||NordicItem.data(vessel).getIntOr("xp",-1)!=1395)throw new AssertionError("deposit");
+      p.setShiftKeyDown(true);item.vessel(p,vessel,NordicItem.data(vessel));p.setShiftKeyDown(false);
+      if(p.experienceLevel!=30||NordicItem.data(vessel).getIntOr("xp",-1)!=0)throw new AssertionError("withdraw");
+      FimbulvetrManager.confirm(p);
+      if(state.ready!=0||winter.api.FimbulvetrApi.isActive())throw new AssertionError("confirmation");
+      FimbulvetrManager.confirm(p);
+      if(!winter.api.FimbulvetrApi.isActive()||state.ready<=Winter.now())throw new AssertionError("start");
+      var sack=new ItemStack(Winter.items.get("gleipnir_sack"));
+      var bag=(NordicItem)sack.getItem();
+      p.setItemInHand(InteractionHand.MAIN_HAND,sack);
+      var spot=h.absolutePos(BlockPos.ZERO).above(25);
+      var cow=net.minecraft.world.entity.EntityTypes.COW.create(l,net.minecraft.world.entity.EntitySpawnReason.COMMAND);
+      cow.setPos(net.minecraft.world.phys.Vec3.atBottomCenterOf(spot));
+      cow.setCustomName(net.minecraft.network.chat.Component.literal("Test"));
+      l.addFreshEntity(cow);
+      bag.capture(p,sack,NordicItem.data(sack),cow);
+      if(!cow.isRemoved()||!NordicItem.data(sack).contains("mob"))throw new AssertionError("capture");
+      var hit=new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(spot.below()),net.minecraft.core.Direction.UP,spot.below(),false);
+      var use=new net.minecraft.world.item.context.UseOnContext(p,InteractionHand.MAIN_HAND,hit);
+      l.setBlockAndUpdate(spot.below(),Blocks.STONE.defaultBlockState());
+      l.setBlockAndUpdate(spot,Blocks.STONE.defaultBlockState());
+      bag.useOn(use);
+      if(!NordicItem.data(sack).contains("mob")||NordicItem.data(sack).contains("ready"))throw new AssertionError("obstruction");
+      l.setBlockAndUpdate(spot,Blocks.AIR.defaultBlockState());
+      bag.useOn(use);
+      if(NordicItem.data(sack).contains("mob")||!NordicItem.data(sack).contains("ready"))throw new AssertionError("release");
+      var released=l.getEntity(cow.getUUID());
+      if(released==null||!released.getName().getString().equals("Test"))throw new AssertionError("NBT");
+      released.discard();l.setBlockAndUpdate(spot.below(),Blocks.AIR.defaultBlockState());
+      double oldChance=EndgameConfig.C.eliteChance;
+      try{
+        EndgameConfig.C.eliteChance=1;
+        for(var reason:List.of(net.minecraft.world.entity.EntitySpawnReason.NATURAL,
+            net.minecraft.world.entity.EntitySpawnReason.COMMAND,net.minecraft.world.entity.EntitySpawnReason.SPAWNER)){
+          var zombie=net.minecraft.world.entity.EntityTypes.ZOMBIE.create(l,reason);
+          zombie.setPos(net.minecraft.world.phys.Vec3.atBottomCenterOf(spot));
+          zombie.finalizeSpawn(l,l.getCurrentDifficultyAt(spot),reason,null);
+          for(var slot:net.minecraft.world.entity.EquipmentSlot.values())
+            if(slot!=net.minecraft.world.entity.EquipmentSlot.BODY && slot!=net.minecraft.world.entity.EquipmentSlot.SADDLE)
+              zombie.setItemSlot(slot,ItemStack.EMPTY);
+          float hp=zombie.getMaxHealth();
+          int xp=zombie.getExperienceReward(l,p);
+          l.addFreshEntity(zombie);
+          boolean natural=reason==net.minecraft.world.entity.EntitySpawnReason.NATURAL;
+          if(Elites.isElite(zombie)!=natural || natural && (Math.abs(zombie.getMaxHealth()-hp*1.5)>.01 ||
+              zombie.getExperienceReward(l,p)!=2*xp))throw new AssertionError("elite "+reason);
+          zombie.discard();
+        }
+      }finally{EndgameConfig.C.eliteChance=oldChance;}
+      var frost=Frost.of(p);
+      frost.add(p,false);
+      if(frost.stacks!=1||p.getTicksFrozen()==0)throw new AssertionError("cold");
+      winter.api.FimbulvetrApi.clearFrostbiteAndGrantWarmth(p,28);
+      if(frost.stacks!=0||frost.immuneUntil<=Winter.now())throw new AssertionError("warm");
+      var falls=FimbulvetrManager.active.falls;
+      if(!falls.place(l,p.blockPosition(),500,600))throw new AssertionError("place");
+      var marker=falls.markers.values().iterator().next();
+      if(!BifrostFall.claim(p,marker.entity())||BifrostFall.claim(p,marker.entity()))throw new AssertionError("claim");
+      if(p.getInventory().countItem(Winter.items.get("bifrost_shard"))!=falls.budget.limit)throw new AssertionError("cap");
+      FimbulvetrManager.stop();
+      if(original!=s.overworld().getOverworldClockTime()||winter.api.FimbulvetrApi.isActive())throw new AssertionError("restore");
+      h.succeed();
+    } finally {FimbulvetrManager.stop();state.ready=ready;state.setDirty();s.getPlayerList().remove(p);}
+  }
   @GameTest public void renameHorn(GameTestHelper h) {
     var l=h.getLevel();
     var p=h.makeMockServerPlayerInLevel();
@@ -92,14 +174,35 @@ public class Smoke {
     });
   }
 
-  @GameTest
+  @GameTest(maxTicks=300)
   public void architecture(GameTestHelper h) throws Exception { architecture(h,3); }
-  void architecture(GameTestHelper h,int terrains) throws Exception {
+  void architecture(GameTestHelper h,int terrains) {
+    // The test grid is randomized. Keep the three builds outside other fixtures
+    // and wait for entity visibility before verifying armor stands.
+    var l=h.getLevel();
+    var chunks=new ArrayList<net.minecraft.world.level.ChunkPos>();
+    var ticket=new TicketType(400,TicketType.FLAG_LOADING|TicketType.FLAG_SIMULATION);
+    for(int i=0;i<terrains;i++){
+      var cp=l.getChunkAt(h.absolutePos(BlockPos.ZERO).offset(64+i*16,0,48)).getPos();
+      chunks.add(cp);
+      l.getChunkSource().addTicketWithRadius(ticket,cp,2);
+      h.runBeforeTestEnd(()->l.getChunkSource().removeTicketWithRadius(ticket,cp,2));
+    }
+    awaitArchitecture(h,chunks);
+  }
+  void awaitArchitecture(GameTestHelper h,List<net.minecraft.world.level.ChunkPos> chunks){
+    var l=h.getLevel();
+    if(!chunks.stream().allMatch(l::areEntitiesActuallyLoadedAndTicking)){
+      h.runAfterDelay(1,()->awaitArchitecture(h,chunks));return;
+    }
+    try{checkArchitecture(h,chunks);}catch(Exception|AssertionError e){h.fail(e.toString());}
+  }
+  void checkArchitecture(GameTestHelper h,List<net.minecraft.world.level.ChunkPos> chunks) throws Exception {
     var l=h.getLevel();
     var report=new ArrayList<String>();
-    for(int terrain=0;terrain<terrains;terrain++){
-      var chunk=l.getChunkAt(h.absolutePos(BlockPos.ZERO).offset(64+terrain*16,0,48));
-      var cp=chunk.getPos();
+    for(int terrain=0;terrain<chunks.size();terrain++){
+      var cp=chunks.get(terrain);
+      var chunk=l.getChunk(cp.x(),cp.z());
       int y=35;
       for(String kind:List.of("cabin","gingerbread","sleigh","viking","tree","cane")){
         var p=new BlockPos(cp.getMinBlockX()+8,y,cp.getMinBlockZ()+8);
@@ -1485,3 +1588,9 @@ public class Smoke {
     h.succeed();
   }
 }
+
+
+
+
+
+

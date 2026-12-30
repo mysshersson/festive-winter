@@ -1,0 +1,59 @@
+package winter;
+
+import com.google.gson.GsonBuilder;
+import java.nio.file.*;
+import java.util.*;
+import net.fabricmc.loader.api.FabricLoader;
+
+final class EndgameConfig {
+  static EndgameConfig C;
+  enum Mode { PER_EVENT_CAP, PER_FALL }
+  Mode shardDropMode=Mode.PER_EVENT_CAP;
+  int sackSeconds=5400, lanternSeconds=21600, runeSeconds=150, vesselSeconds=3,
+      globalSeconds=86400, confirmSeconds=5, durationSeconds=600;
+  int trailLength=13, fallProtectionSeconds=6, fallMinSeconds=30, fallMaxSeconds=40,
+      clusterRadius=80, minDistance=40, maxDistance=90, targetAttempts=48, markerSeconds=90,
+      beamHeight=36, twilightTicks=13500;
+  double launchSpeed=2.1, shardChance=.12, secondShardChance=.5, eliteChance=.18,
+      skullChance=.08, resourceChance=.25, eliteHealthBonus=.5;
+  boolean affectNetherFortresses=true;
+  int frostSeconds=10, warmthSeconds=28, heatRadius=4, heatSeconds=2, slowSeconds=10,
+      meleeSlowSeconds=3, frozenPerStack=44, maxSlowAmplifier=2;
+  double mitigation=.4, secondStackChance=.35, secondDamage=1, thirdDamage=2;
+  List<String> allow=new ArrayList<>(), deny=new ArrayList<>();
+  Map<String,Integer> fallLoot=new TreeMap<>(Map.of("spire_armor_trim_smithing_template",3,
+      "music_disc_otherside",2,"echo_shard",10,"diamond",10,"golden_apple",8,"experience_bottle",12));
+  Map<String,Integer> eliteLoot=new TreeMap<>(Map.of("echo_shard",2,"diamond",1,"blue_ice",6,"lapis_lazuli",8));
+
+  static void load() {
+    var path=FabricLoader.getInstance().getConfigDir().resolve("festive_winter_endgame.json");
+    var gson=new GsonBuilder().setPrettyPrinting().create();
+    try {
+      if(!Files.exists(path)) Files.writeString(path,gson.toJson(new EndgameConfig()),StandardOpenOption.CREATE_NEW);
+      C=gson.fromJson(Files.readString(path),EndgameConfig.class);
+      C.sackSeconds=Math.clamp(C.sackSeconds,3600,7200);
+      C.fallMinSeconds=Math.clamp(C.fallMinSeconds,1,86400);
+      C.fallMaxSeconds=Math.clamp(C.fallMaxSeconds,C.fallMinSeconds,86400);
+      C.minDistance=Math.clamp(C.minDistance,1,512);
+      C.maxDistance=Math.clamp(C.maxDistance,C.minDistance,512);
+      C.heatRadius=Math.clamp(C.heatRadius,1,8);
+      C.beamHeight=Math.clamp(C.beamHeight,1,128);
+      C.targetAttempts=Math.clamp(C.targetAttempts,1,256);
+      C.trailLength=Math.clamp(C.trailLength,1,64);
+      C.twilightTicks=Math.floorMod(C.twilightTicks,24000);
+      C.maxSlowAmplifier=Math.clamp(C.maxSlowAmplifier,0,255);
+      C.frozenPerStack=Math.clamp(C.frozenPerStack,1,140);
+      C.secondDamage=Math.clamp(C.secondDamage,0,100);
+      C.thirdDamage=Math.clamp(C.thirdDamage,0,100);
+      C.eliteHealthBonus=Math.clamp(C.eliteHealthBonus,0,10);
+      C.mitigation=Math.clamp(C.mitigation,0,1);
+      C.launchSpeed=Math.clamp(C.launchSpeed,.1,3.8);
+      if(C.shardDropMode==null || C.allow==null || C.deny==null || C.fallLoot==null || C.eliteLoot==null)
+        throw new IllegalArgumentException("Invalid endgame settings");
+      for(int n:new int[]{C.durationSeconds,C.markerSeconds,C.clusterRadius,C.frostSeconds,C.confirmSeconds,
+          C.heatSeconds,C.warmthSeconds,C.slowSeconds,C.meleeSlowSeconds,C.fallProtectionSeconds})
+        if(n<1||n>86400) throw new IllegalArgumentException("Invalid interval or radius");
+    } catch(Exception e) {throw new IllegalStateException(path.toString(),e);}
+  }
+}
+

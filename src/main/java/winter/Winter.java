@@ -283,6 +283,8 @@ public class Winter implements net.fabricmc.api.ModInitializer {
     item("gingerbread", Items.COOKIE, 10, MobEffects.SPEED);
     item("candy", Items.COOKIE, 30, MobEffects.HASTE);
     ThorHorn.register();
+    NordicItem.register();
+    FimbulvetrManager.install();
     ReturnGlobe.register();
     SnowStrider.register();
     FestiveBook.register();
@@ -450,3 +452,4 @@ record Active(String module) implements LootItemCondition {
     return on(module);
   }
 }
+

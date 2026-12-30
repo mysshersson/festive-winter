@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "EBE",
+    "BHB",
+    "IBI"
+  ],
+  "key": {
+    "E": "minecraft:echo_shard",
+    "B": "minecraft:breeze_rod",
+    "I": "minecraft:blue_ice",
+    "H": "minecraft:heart_of_the_sea"
+  },
+  "result": {
+    "id": "festive_winter:hraesvelgr_rune"
+  }
+}

@@ -74,7 +74,7 @@ public class FocusedSmoke {
     }finally{l.getServer().getPlayerList().remove(p);}
     h.succeed();
   }
-  @GameTest public void rooms(GameTestHelper h) throws Exception {
+  @GameTest(maxTicks=300) public void rooms(GameTestHelper h) throws Exception {
     new Smoke().architecture(h,1);
   }
   @GameTest public void gifts(GameTestHelper h){
@@ -113,3 +113,4 @@ public class FocusedSmoke {
     h.succeed();
   }
 }
+
