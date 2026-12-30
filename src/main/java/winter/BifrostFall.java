@@ -180,13 +180,25 @@ final class BifrostFall {
     beam(l,m,full,false,0);
   }
 
+  private static final double BEAM_VIEW_RANGE_SQ=160.0*160.0;
+
+  static boolean hasViewer(ServerLevel l,double x,double z){
+    for(var p:l.players()){
+      double dx=p.getX()-x,dz=p.getZ()-z;
+      if(dx*dx+dz*dz<=BEAM_VIEW_RANGE_SQ)return true;
+    }
+    return false;
+  }
+
   static void beam(ServerLevel l,Interaction m,boolean full,boolean hasShards,int phase){
     double x=m.getX(),y0=m.getY(),z=m.getZ();
     int colors=RAINBOW_RGB.length;
-    int step=full?1:(PerformanceGuard.mode==PerformanceGuard.Mode.NORMAL?2
-        :(PerformanceGuard.mode==PerformanceGuard.Mode.REDUCED?4:6));
+    var perf=PerformanceGuard.mode;
+    int step=full?2:(perf==PerformanceGuard.Mode.NORMAL?3
+        :(perf==PerformanceGuard.Mode.REDUCED?4:6));
+    int bandCount=full?2:(perf==PerformanceGuard.Mode.NORMAL?2:1);
 
-    // 1. Shimmering rainbow bridge pillar + dual helix ribbons (visible from far away)
+    // 1. Shimmering rainbow bridge pillar + dual helix ribbons (dense particles, fewer packets)
     for(int y=C.beamHeight;y>0;y-=step){
       int colorIdx=Math.floorMod(y/2+phase,colors);
       double angle=(y*0.42)+(phase*0.55);
@@ -195,33 +207,38 @@ final class BifrostFall {
       double oz=Math.sin(angle)*radius;
 
       // Primary flowing rainbow band
-      l.sendParticles(FLOW_DUST[colorIdx],true,true,x+ox,y0+y,z+oz,1,0.08,0.12,0.08,0.0);
-      // Secondary counter-spiral rainbow band (on spawn burst or normal load)
-      if(full||PerformanceGuard.mode==PerformanceGuard.Mode.NORMAL){
+      l.sendParticles(FLOW_DUST[colorIdx],true,true,x+ox,y0+y,z+oz,bandCount,0.12,0.28,0.12,0.0);
+      // Secondary counter-spiral rainbow band (alternating heights on NORMAL/spawn)
+      if((full||perf==PerformanceGuard.Mode.NORMAL)&&((y/step)&1)==0){
         int oppIdx=(colorIdx+3)%colors;
-        l.sendParticles(BEAM_DUST[oppIdx],true,true,x-ox,y0+y,z-oz,1,0.06,0.1,0.06,0.0);
+        l.sendParticles(BEAM_DUST[oppIdx],true,true,x-ox,y0+y,z-oz,bandCount,0.1,0.24,0.1,0.0);
       }
-      // Bright falling starlight core every 3 blocks
-      if(y%3==0){
-        l.sendParticles(y%6==0?ParticleTypes.END_ROD:ParticleTypes.SNOWFLAKE,true,true,
+      // Bright falling starlight core every 6 blocks
+      if(y%6==0){
+        l.sendParticles((y%12==0)?ParticleTypes.END_ROD:ParticleTypes.SNOWFLAKE,true,true,
             x,y0+y,z,0,0,-1,0,.32);
       }
     }
 
-    // 2. Rotating rainbow rune halo around the base
-    int ringPoints=full?14:(PerformanceGuard.mode==PerformanceGuard.Mode.NORMAL?7:4);
-    double ringRadius=1.15;
-    for(int i=0;i<ringPoints;i++){
-      double a=(i*2.0*Math.PI/ringPoints)+(phase*0.35);
-      int idx=Math.floorMod(i+phase,colors);
-      l.sendParticles(RING_DUST[idx],true,false,
-          x+Math.cos(a)*ringRadius,y0+0.25,z+Math.sin(a)*ringRadius,1,0.04,0.06,0.04,0.0);
+    // 2. Rotating rainbow rune halo around the base (skipped on MINIMAL except spawn burst)
+    if(full||perf!=PerformanceGuard.Mode.MINIMAL){
+      int ringPoints=full?7:(perf==PerformanceGuard.Mode.NORMAL?7:5);
+      int ringCount=full?2:1;
+      double ringRadius=1.15;
+      for(int i=0;i<ringPoints;i++){
+        double a=(i*2.0*Math.PI/ringPoints)+(phase*0.35);
+        int idx=Math.floorMod(i+phase,colors);
+        l.sendParticles(RING_DUST[idx],true,false,
+            x+Math.cos(a)*ringRadius,y0+0.25,z+Math.sin(a)*ringRadius,ringCount,0.06,0.08,0.06,0.0);
+      }
     }
 
     // 3. Base shimmer + extra brilliance on shard-bearing Bifrosts & initial arrival flash
-    l.sendParticles(ParticleTypes.SOUL_FIRE_FLAME,x,y0+0.55,z,full?14:6,0.28,0.3,0.28,0.02);
-    l.sendParticles(ParticleTypes.ENCHANT,x,y0+1.1,z,full?18:8,0.45,0.45,0.45,0.12);
-    if(hasShards){
+    if(full||perf!=PerformanceGuard.Mode.MINIMAL){
+      l.sendParticles(ParticleTypes.SOUL_FIRE_FLAME,x,y0+0.55,z,full?14:6,0.28,0.3,0.28,0.02);
+      l.sendParticles(ParticleTypes.ENCHANT,x,y0+1.1,z,full?18:8,0.45,0.45,0.45,0.12);
+    }
+    if(hasShards&&(full||perf!=PerformanceGuard.Mode.MINIMAL)){
       l.sendParticles(ParticleTypes.ELECTRIC_SPARK,true,false,x,y0+0.9,z,full?16:8,0.4,0.5,0.4,0.08);
     }
     if(full){
@@ -292,10 +309,12 @@ final class BifrostFall {
 
   void update(long t){
     pulsePhase++;
+    boolean emitParticles=PerformanceGuard.mode!=PerformanceGuard.Mode.MINIMAL||(pulsePhase&1)==0;
     for(var it=markers.values().iterator();it.hasNext();){
       var mark=it.next();var m=mark.entity;
       if(t>=mark.expires){it.remove();if(!m.isRemoved())m.discard();}
-      else if(!m.isRemoved())beam((ServerLevel)m.level(),m,false,mark.shards>0,pulsePhase);
+      else if(emitParticles&&!m.isRemoved()&&m.level() instanceof ServerLevel sl&&hasViewer(sl,m.getX(),m.getZ()))
+        beam(sl,m,false,mark.shards>0,pulsePhase);
     }
   }
   void clear(){

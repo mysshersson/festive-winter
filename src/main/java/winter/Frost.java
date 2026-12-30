@@ -19,12 +19,16 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 public final class Frost {
   static final Map<UUID,Frost> cold=new HashMap<>();
   static final Map<UUID,Long> flight=new HashMap<>();
+  private static Item cocoaItem, gingerbreadItem, puddingItem;
   int stacks,heat;
   long immuneUntil;
   MobEffectInstance applied;
   static Frost of(ServerPlayer p){return cold.computeIfAbsent(p.getUUID(),k->new Frost());}
   static void protect(ServerPlayer p){flight.put(p.getUUID(),now()+C.fallProtectionSeconds);}
   static void install(){
+    cocoaItem=items.get("cocoa");
+    gingerbreadItem=items.get("gingerbread");
+    puddingItem=items.get("pudding");
     ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity,source,amount)->{
       if(!(entity instanceof ServerPlayer p)||!source.is(DamageTypes.FALL))return true;
       return now()>=flight.getOrDefault(p.getUUID(),0L);
@@ -40,24 +44,60 @@ public final class Frost {
     return p.isAlive()&&!p.isCreative()&&!p.isSpectator()&&p.level().dimension()==Level.OVERWORLD;
   }
   static boolean nearHeat(ServerPlayer p){
-    var l=p.level();var center=p.blockPosition();int r=C.heatRadius;
-    for(var pos:BlockPos.betweenClosed(center.offset(-r,-r,-r),center.offset(r,r,r))){
-      if(pos.distSqr(center)>r*r||!l.hasChunkAt(pos))continue;
-      var b=l.getBlockState(pos);
-      if(b.is(Blocks.LAVA)||b.is(Blocks.FIRE)||b.is(Blocks.SOUL_FIRE)||
-          (b.is(Blocks.CAMPFIRE)||b.is(Blocks.SOUL_CAMPFIRE))&&b.getValue(BlockStateProperties.LIT))return true;
+    var l=p.level();
+    var center=p.blockPosition();
+    int cx=center.getX(),cy=center.getY(),cz=center.getZ(),r=C.heatRadius,rSq=r*r;
+    int minX=cx-r,maxX=cx+r,minZ=cz-r,maxZ=cz+r;
+    int minY=Math.max(l.getMinY(),cy-r),maxY=Math.min(l.getMaxY(),cy+r);
+    if(minY>maxY)return false;
+    var source=l.getChunkSource();
+    int minChunkX=minX>>4,maxChunkX=maxX>>4,minChunkZ=minZ>>4,maxChunkZ=maxZ>>4;
+    for(int chunkX=minChunkX;chunkX<=maxChunkX;chunkX++){
+      int blockX0=Math.max(minX,chunkX<<4),blockX1=Math.min(maxX,(chunkX<<4)+15);
+      for(int chunkZ=minChunkZ;chunkZ<=maxChunkZ;chunkZ++){
+        var chunk=source.getChunkNow(chunkX,chunkZ);
+        if(chunk==null)continue;
+        int blockZ0=Math.max(minZ,chunkZ<<4),blockZ1=Math.min(maxZ,(chunkZ<<4)+15);
+        int minSec=chunk.getSectionIndex(minY),maxSec=chunk.getSectionIndex(maxY);
+        for(int secIdx=minSec;secIdx<=maxSec;secIdx++){
+          var section=chunk.getSection(secIdx);
+          if(section.hasOnlyAir())continue;
+          int secBaseY=chunk.getSectionYFromSectionIndex(secIdx)<<4;
+          int y0=Math.max(minY,secBaseY),y1=Math.min(maxY,secBaseY+15);
+          for(int y=y0;y<=y1;y++){
+            int dy=y-cy,dySq=dy*dy,ly=y&15;
+            for(int x=blockX0;x<=blockX1;x++){
+              int dx=x-cx,dxySq=dx*dx+dySq;
+              if(dxySq>rSq)continue;
+              int lx=x&15;
+              for(int z=blockZ0;z<=blockZ1;z++){
+                int dz=z-cz;
+                if(dxySq+dz*dz>rSq)continue;
+                var b=section.getBlockState(lx,ly,z&15);
+                if(b.isAir())continue;
+                if(b.is(Blocks.LAVA)||b.is(Blocks.FIRE)||b.is(Blocks.SOUL_FIRE)||
+                    (b.is(Blocks.CAMPFIRE)||b.is(Blocks.SOUL_CAMPFIRE))&&b.getValue(BlockStateProperties.LIT))return true;
+              }
+            }
+          }
+        }
+      }
     }
     return false;
   }
   static void update(ServerPlayer p,long t,boolean pulse){
     if(!eligible(p)){var old=cold.remove(p.getUUID());if(old!=null)old.thaw(p);return;}
-    var f=of(p);
-    if(NordicRules.immune(t,f.immuneUntil))return;
+    var f=cold.get(p.getUUID());
+    if(f!=null&&NordicRules.immune(t,f.immuneUntil))return;
+    boolean sky=p.level().canSeeSky(p.blockPosition().above());
+    // Indoors with zero frost stacks/heat: skip all 3D heat scans completely
+    if((f==null||(f.stacks==0&&f.heat==0))&&!sky)return;
+    if(f==null)f=of(p);
     if(f.stacks>0||pulse||f.heat>0){
       f.heat=nearHeat(p)?Math.min(C.heatSeconds,f.heat+1):0;
       if(f.heat>=C.heatSeconds){f.thaw(p);return;}
     }
-    if(!p.level().canSeeSky(p.blockPosition().above()))return;
+    if(!sky)return;
     if(pulse)f.add(p,false);
     if(f.stacks>0)f.overlay(p);
   }
@@ -93,7 +133,8 @@ public final class Frost {
     f.immuneUntil=Math.max(f.immuneUntil,NordicRules.readyAt(now(),seconds));
   }
   public static void consumed(ServerPlayer p,ItemStack food){
-    if(food.is(items.get("cocoa"))||food.is(items.get("gingerbread"))||food.is(items.get("pudding"))){
+    if((cocoaItem!=null&&food.is(cocoaItem))||(gingerbreadItem!=null&&food.is(gingerbreadItem))
+        ||(puddingItem!=null&&food.is(puddingItem))){
       warm(p,C.warmthSeconds);
     }else if(food.is(Items.MUSHROOM_STEW)||food.is(Items.RABBIT_STEW)||food.is(Items.BEETROOT_SOUP)||food.is(Items.SUSPICIOUS_STEW)){
       var f=cold.get(p.getUUID());

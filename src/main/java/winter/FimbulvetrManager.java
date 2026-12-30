@@ -18,6 +18,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.*;
 
 public final class FimbulvetrManager {
+  private static final String[] LANDMARK_CONTAINERS={"gingerbread","viking"};
   static volatile FimbulvetrManager active;
   static final Map<UUID,Long> confirmations=new HashMap<>();
   final MinecraftServer server;
@@ -84,17 +85,17 @@ public final class FimbulvetrManager {
     if(left<=0){stop();return;}
     var l=server.overworld();
     long day=l.getOverworldClockTime();
-    if(Math.abs(Math.floorMod(day,24000)-C.twilightTicks)>40)
-      WinterState.clock(server,day-day%24000+C.twilightTicks);
+    if(Math.abs(Math.floorMod(day,24000)-C.twilightTicks)>100)
+      WinterState.clock(server,Math.floorDiv(day,24000L)*24000L+C.twilightTicks);
     if(!server.getWeatherData().isRaining())server.setWeatherParameters(0,(int)left*20+40,true,false);
     bar.setProgress(Math.min(1,(float)left/(end-start)));
     bar.setName(NordicItem.line("Фимбульветр  %d:%02d".formatted(left/60,left%60),0x92EBFF));
+    boolean coldPulse=t>=nextCold;
     for(var p:server.getPlayerList().getPlayers()){
       bar.addPlayer(p);
-      Frost.update(p,t,t>=nextCold);
+      Frost.update(p,t,coldPulse);
     }
-    if(t>=nextCold)nextCold=t+C.frostSeconds;
-    Elites.particles();falls.update(t);
+    if(coldPulse)nextCold=t+C.frostSeconds;
     if(t>=nextFall || t==end-1 && falls.capped() && falls.budget.assigned<falls.budget.limit){
       falls.spawn(l,t==end-1?end-start:t-start,end-start);
       nextFall=t+falls.interval();
@@ -107,8 +108,10 @@ public final class FimbulvetrManager {
     if(!(container.getLevel() instanceof ServerLevel l)||l!=l.getServer().overworld())return;
     if(!(container instanceof ChestBlockEntity || container instanceof BarrelBlockEntity))return;
     var at=container.getBlockPos();
-    for(var kind:List.of("gingerbread","viking")){
-      BlockPos base=Landmarks.of(l).sites.get(kind).get(net.minecraft.world.level.ChunkPos.pack(at.getX()>>4,at.getZ()>>4));
+    long chunkKey=net.minecraft.world.level.ChunkPos.pack(at.getX()>>4,at.getZ()>>4);
+    var sites=Landmarks.of(l).sites;
+    for(var kind:LANDMARK_CONTAINERS){
+      BlockPos base=sites.get(kind).get(chunkKey);
       if(base==null)continue;
       var delta=at.subtract(base);
       int x=Math.abs(delta.getX()),y=delta.getY(),z=delta.getZ();
@@ -127,7 +130,16 @@ public final class FimbulvetrManager {
     ServerLifecycleEvents.SERVER_STOPPING.register(s->{stop();confirmations.clear();Frost.reset();});
     ServerTickEvents.END_SERVER_TICK.register(s->{
       var e=active;
-      if(e!=null && s.getTickCount()-e.tick>=20){e.tick=s.getTickCount();e.update();}
+      if(e==null)return;
+      int delta=s.getTickCount()-e.tick;
+      if(delta>=20){
+        e.tick=s.getTickCount();
+        e.update();
+      }else if(delta==7){
+        e.falls.update(now());
+      }else if(delta==13){
+        Elites.particles();
+      }
     });
     ServerPlayerEvents.LEAVE.register(FimbulvetrManager::forget);
     ServerLivingEntityEvents.AFTER_DEATH.register((entity,source)->{

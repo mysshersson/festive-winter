@@ -112,6 +112,13 @@ public class Smoke {
         }
       }finally{EndgameConfig.C.eliteChance=oldChance;}
       var frost=Frost.of(p);
+      // Verify optimized section-based Frost.nearHeat detects lit campfire & ignores air/unlit
+      p.setPos(spot.getX()+.5,spot.getY()+1,spot.getZ()+.5);
+      l.setBlockAndUpdate(spot.east(2),Blocks.CAMPFIRE.defaultBlockState().setValue(LIT,false));
+      if(Frost.nearHeat(p))throw new AssertionError("unlit campfire counted as heat");
+      l.setBlockAndUpdate(spot.east(2),Blocks.CAMPFIRE.defaultBlockState().setValue(LIT,true));
+      if(!Frost.nearHeat(p))throw new AssertionError("lit campfire missed by nearHeat");
+      l.setBlockAndUpdate(spot.east(2),Blocks.AIR.defaultBlockState());
       frost.add(p,false);
       if(frost.stacks!=1||p.getTicksFrozen()==0)throw new AssertionError("cold");
       winter.api.FimbulvetrApi.clearFrostbiteAndGrantWarmth(p,28);

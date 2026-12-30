@@ -33,10 +33,25 @@ public final class Elites {
     m.setCustomNameVisible(true);
   }
   public static boolean isElite(Entity e){return e instanceof Mob m && live.contains(m);}
+  private static final double PARTICLE_RANGE_SQ=48.0*48.0;
+  private static int particlePhase=0;
+
+  private static boolean hasNearbyPlayer(ServerLevel l,double x,double y,double z){
+    for(var p:l.players()){
+      double dx=p.getX()-x,dy=p.getY()-y,dz=p.getZ()-z;
+      if(dx*dx+dy*dy+dz*dz<=PARTICLE_RANGE_SQ)return true;
+    }
+    return false;
+  }
+
   static void particles(){
     live.removeIf(Entity::isRemoved);
-    for(var m:live)((ServerLevel)m.level()).sendParticles(ParticleTypes.SNOWFLAKE,
-        m.getX(),m.getY()+1,m.getZ(),4,.5,.65,.5,.02);
+    if(live.isEmpty()||PerformanceGuard.mode==PerformanceGuard.Mode.MINIMAL)return;
+    if(!PerformanceGuard.allow(++particlePhase))return;
+    for(var m:live){
+      if(m.level() instanceof ServerLevel sl&&hasNearbyPlayer(sl,m.getX(),m.getY(),m.getZ()))
+        sl.sendParticles(ParticleTypes.SNOWFLAKE,m.getX(),m.getY()+1,m.getZ(),4,.5,.65,.5,.02);
+    }
   }
   static void drop(LivingEntity e){
     if(!isElite(e)||!(e.level() instanceof ServerLevel l))return;

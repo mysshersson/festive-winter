@@ -32,7 +32,9 @@ import net.minecraft.world.level.*;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
+import net.minecraft.world.level.block.entity.CampfireBlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.entity.JukeboxBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
@@ -183,7 +185,7 @@ final class Scenery {
             var index = Cabins.of(l);
             index.inspect(c);
             var floor = index.positions.get(key);
-            if (floor != null && on("decor")) enqueue(c,new Spot(l,floor,"repair",0));
+            if (floor != null && on("decor") && needsCabinRepair(c, floor)) enqueue(c,new Spot(l,floor,"repair",0));
           }
         });
 
@@ -482,15 +484,21 @@ final class Scenery {
     var detail = new Details(l,origin);
 
     // Only clear after the entire site was accepted, never during a search.
+    // Read directly from the owning LevelChunk when in-chunk to avoid thousands of ServerLevel dispatches.
+    var originChunk = l.getChunkAt(origin);
+    int ocx = originChunk.getPos().x(), ocz = originChunk.getPos().z();
     for (int dx = -5; dx <= 5; dx++) {
       for (int dz = -6; dz <= 6; dz++) {
 
         var column = origin.offset(dx, 0, dz);
-        int top = Math.min(origin.getY() + 48,
-            l.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column.getX(), column.getZ()));
+        boolean inChunk = (column.getX() >> 4) == ocx && (column.getZ() >> 4) == ocz;
+        int surfaceY = inChunk
+            ? originChunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column.getX(), column.getZ())
+            : l.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column.getX(), column.getZ());
+        int top = Math.min(origin.getY() + 48, surfaceY);
         for (int y = origin.getY() - 4; y <= Math.max(origin.getY() + 11, top); y++) {
           var at = column.atY(y);
-          var state = l.getBlockState(at);
+          var state = inChunk ? originChunk.getBlockState(at) : l.getBlockState(at);
           if (state.is(BlockTags.LOGS) || (y <= origin.getY() + 11 && state.is(BlockTags.LEAVES)))
             set(l, at, Blocks.AIR.defaultBlockState());
         }
@@ -860,6 +868,43 @@ final class Scenery {
     if (pane != fixed) set(l, p, fixed);
   }
 
+  private static boolean paneNeedsJoin(LevelChunk c, BlockPos p, boolean alongX) {
+    BlockState pane = c.getBlockState(p);
+    if (!pane.is(Blocks.GLASS_PANE)) return false;
+    if (alongX ? (pane.getValue(EAST) && pane.getValue(WEST)) : (pane.getValue(NORTH) && pane.getValue(SOUTH))) {
+      return false;
+    }
+    Direction d1 = alongX ? Direction.EAST : Direction.NORTH;
+    Direction d2 = alongX ? Direction.WEST : Direction.SOUTH;
+    var a1 = c.getBlockState(p.relative(d1));
+    var a2 = c.getBlockState(p.relative(d2));
+    return (a1.is(Blocks.GLASS_PANE) || a1.isSolidRender()) && (a2.is(Blocks.GLASS_PANE) || a2.isSolidRender());
+  }
+
+  // Fast single-chunk pre-check on CHUNK_LOAD so intact cabins never re-enqueue a repair Spot.
+  static boolean needsCabinRepair(LevelChunk c, BlockPos o) {
+    if (!Cabins.intact(c, o)) return false;
+    for (int side : new int[] {-1, 1}) {
+      for (int y = 2; y <= 3; y++) {
+        if (paneNeedsJoin(c, o.offset(4 * side, y, 0), false)
+            || paneNeedsJoin(c, o.offset(4 * side, y, 1), false)
+            || paneNeedsJoin(c, o.offset(2 * side, y, -3), true)) return true;
+      }
+      if (paneNeedsJoin(c, o.offset(2 * side, 2, 5), true)) return true;
+    }
+    if (paneNeedsJoin(c, o.offset(0, 6, -3), true)) return true;
+    var grate = o.offset(0, 1, 4);
+    var bars = c.getBlockState(grate);
+    return bars.is(Blocks.IRON_BARS)
+        && !bars.getValue(EAST) && !bars.getValue(WEST) && !bars.getValue(NORTH) && !bars.getValue(SOUTH)
+        && c.getBlockState(grate.south()).is(Blocks.CAMPFIRE)
+        && c.getBlockState(grate.above()).is(Blocks.STONE_BRICK_SLAB)
+        && c.getBlockState(grate.east()).isAir()
+        && c.getBlockState(grate.west()).isAir()
+        && c.getBlockState(grate.east().above()).is(Blocks.STONE_BRICK_SLAB)
+        && c.getBlockState(grate.west().above()).is(Blocks.STONE_BRICK_SLAB);
+  }
+
   // Only repair matching original fittings. Do not rebuild missing windows or refill loot.
   static void repairCabin(ServerLevel l, BlockPos o) {
     for (int side : new int[] {-1, 1}) {
@@ -1157,11 +1202,11 @@ final class Scenery {
 
     void inspect(LevelChunk c) {
       if (validate(c)) return;
-      // Recover 0.4.2 cabins from their hearth or jukebox without scanning terrain.
-      for (BlockPos anchor : c.getBlockEntities().keySet()) {
-        BlockState state = c.getBlockState(anchor);
-        if (state.is(Blocks.CAMPFIRE) && record(c, anchor.offset(0, -1, -5))) return;
-        if (state.is(Blocks.JUKEBOX) && record(c, anchor.offset(2, -1, -4))) return;
+      // Recover 0.4.2 cabins directly by BlockEntity type without per-block getBlockState lookups.
+      for (var entry : c.getBlockEntities().entrySet()) {
+        var be = entry.getValue();
+        if (be instanceof CampfireBlockEntity && record(c, entry.getKey().offset(0, -1, -5))) return;
+        if (be instanceof JukeboxBlockEntity && record(c, entry.getKey().offset(2, -1, -4))) return;
       }
     }
 
