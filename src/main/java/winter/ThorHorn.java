@@ -111,11 +111,25 @@ public final class ThorHorn extends SimplePolymerItem {
     return c!=null && c.animation()==ItemUseAnimation.DRINK;
   }
 
+  static boolean sameDrink(ItemStack stored,ItemStack incoming){
+    if(ItemStack.isSameItemSameComponents(stored,incoming))return true;
+    if(stored.getItem()!=incoming.getItem())return false;
+    // Vanilla potions/drinks keep strict component equality (different potion effects never mix).
+    var id=BuiltInRegistries.ITEM.getKey(stored.getItem());
+    if("minecraft".equals(id.getNamespace()))return false;
+    // Custom bottled drinks (e.g. TavernBrew): allow pouring matching recipe/tier/star bottles
+    // even if minor metadata (brewQuality/agedSeconds/brewerUuid) differs between batches.
+    return Objects.equals(stored.get(DataComponents.CUSTOM_NAME),incoming.get(DataComponents.CUSTOM_NAME))
+        && Objects.equals(stored.get(DataComponents.ENCHANTMENT_GLINT_OVERRIDE),incoming.get(DataComponents.ENCHANTMENT_GLINT_OVERRIDE))
+        && Objects.equals(stored.get(DataComponents.POTION_CONTENTS),incoming.get(DataComponents.POTION_CONTENTS))
+        && Objects.equals(stored.get(DataComponents.CONSUMABLE),incoming.get(DataComponents.CONSUMABLE));
+  }
+
   static boolean pour(ServerPlayer p,ItemStack horn){
     var drink=p.getOffhandItem();
     if(!horn.is(items.get("thor_horn")) || horn.getCount()!=1 || !accepts(drink))return false;
     var old=horn.get(FILL);
-    if(old!=null && (old.charges()>=CAPACITY || !ItemStack.isSameItemSameComponents(old.drink(),drink)))return false;
+    if(old!=null && (old.charges()>=CAPACITY || !sameDrink(old.drink(),drink)))return false;
     horn.set(FILL,new Fill(drink,charges(horn)+1));
     horn.set(DataComponents.CONSUMABLE,SIP);
     drink.shrink(1);

@@ -409,6 +409,21 @@ public class Smoke {
         throw new AssertionError("empty");
       p.setItemInHand(InteractionHand.OFF_HAND,new ItemStack(Winter.items.get("cocoa")));
       if(!ThorHorn.pour(p,horn))throw new AssertionError("cocoa");
+      // Verify custom bottled drinks with identical styled name but differing lore/metadata still match for pouring
+      var cocoaA=new ItemStack(Winter.items.get("cocoa"));
+      var cocoaB=new ItemStack(Winter.items.get("cocoa"));
+      var cocoaDiff=new ItemStack(Winter.items.get("cocoa"));
+      var styled5=net.minecraft.network.chat.Component.literal("Светлое пиво ★★★★★").withStyle(s->s.withItalic(false).withColor(0xFFD15C));
+      var styled4=net.minecraft.network.chat.Component.literal("Светлое пиво ★★★★☆").withStyle(s->s.withItalic(false).withColor(0xFFD15C));
+      cocoaA.set(DataComponents.CUSTOM_NAME,styled5);
+      cocoaB.set(DataComponents.CUSTOM_NAME,styled5.copy());
+      cocoaB.set(DataComponents.LORE,new net.minecraft.world.item.component.ItemLore(List.of(net.minecraft.network.chat.Component.literal("Batch 2"))));
+      cocoaDiff.set(DataComponents.CUSTOM_NAME,styled4);
+      if(!ThorHorn.sameDrink(cocoaA,cocoaB))throw new AssertionError("same custom drink rejected");
+      if(ThorHorn.sameDrink(cocoaA,cocoaDiff))throw new AssertionError("different star drink accepted");
+      var potHeal=new ItemStack(Items.POTION);
+      potHeal.set(DataComponents.POTION_CONTENTS,PotionContents.EMPTY.withEffectAdded(new MobEffectInstance(MobEffects.REGENERATION,100)));
+      if(ThorHorn.sameDrink(drink,potHeal))throw new AssertionError("different vanilla potions accepted");
       horn.finishUsingItem(l,p);
       if(p.getEffect(MobEffects.REGENERATION).getDuration()!=345)throw new AssertionError("cocoa bonus");
       System.out.println("HORN_OK found="+found+" speed=233 poison=100 bottles=9 cocoa=345");
