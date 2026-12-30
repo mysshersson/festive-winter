@@ -61,9 +61,21 @@ public final class ThorHorn extends SimplePolymerItem {
     return previous == null || !legendaryName(previous.getString());
   }
 
+  public static boolean isGjallarhorn(ItemStack horn){
+    var name=horn.get(DataComponents.CUSTOM_NAME);
+    return name!=null && legendaryName(name.getString());
+  }
+
+  public static SoundEvent hornSound(ItemStack horn){
+    // Default Thor's Horn uses Seek (2); Gjallarhorn uses Call / "Зов" (5).
+    return SoundEvents.GOAT_HORN_SOUND_VARIANTS.get(isGjallarhorn(horn)?5:2).value();
+  }
+
   public static void awardRename(ServerPlayer player){
     var adv = player.level().getServer().getAdvancements().get(id("explore/gjallarhorn"));
     if (adv != null) player.getAdvancements().award(adv,"rename");
+    player.level().playSound(null,player.blockPosition(),
+        SoundEvents.GOAT_HORN_SOUND_VARIANTS.get(5).value(),SoundSource.PLAYERS,.85f,1.0f);
   }
 
   static int charges(ItemStack horn){
@@ -182,7 +194,8 @@ public final class ThorHorn extends SimplePolymerItem {
       player.addEffect(new MobEffectInstance(key,duration,effect.getAmplifier(),effect.isAmbient(),
           effect.isVisible(),effect.showIcon()));
     }
-    l.playSound(null,player.blockPosition(),SoundEvents.GOAT_HORN_SOUND_VARIANTS.get(2).value(),SoundSource.PLAYERS,.65f,.8f);
+    boolean gjallar=isGjallarhorn(horn);
+    l.playSound(null,player.blockPosition(),hornSound(horn),SoundSource.PLAYERS,gjallar?.95f:.65f,gjallar?1.0f:.8f);
     l.playSound(null,player.blockPosition(),SoundEvents.LIGHTNING_BOLT_THUNDER,SoundSource.PLAYERS,.12f,.85f);
     return horn;
   }

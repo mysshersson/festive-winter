@@ -178,8 +178,11 @@ public class Smoke {
           slot.onTake(p,horn);
         }
         var view=item.getPolymerItemStack(horn,TooltipFlag.NORMAL,ctx,l.registryAccess());
-        var model=Winter.id(i==1||i==3?"gjallarhorn":"thor_horn");
+        boolean isGjallar=i==1||i==3;
+        var model=Winter.id(isGjallar?"gjallarhorn":"thor_horn");
+        var expectedSound=net.minecraft.sounds.SoundEvents.GOAT_HORN_SOUND_VARIANTS.get(isGjallar?5:2).value();
         if(!model.equals(view.get(DataComponents.ITEM_MODEL))||ThorHorn.charges(horn)!=4
+            ||ThorHorn.hornSound(horn)!=expectedSound
             ||(!name.isEmpty()&&!view.getHoverName().getString().equals(name))
             ||(name.isEmpty()&&view.has(DataComponents.CUSTOM_NAME)))throw new AssertionError("view "+i+" "+view);
         if(p.getInventory().countItem(Items.HEART_OF_THE_SEA)!=(i==0?0:1))throw new AssertionError("reward "+i);
