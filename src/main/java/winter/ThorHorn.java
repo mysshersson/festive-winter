@@ -23,7 +23,7 @@ import net.minecraft.world.item.*;
 import net.minecraft.world.item.component.*;
 import net.minecraft.world.level.Level;
 
-final class ThorHorn extends SimplePolymerItem {
+public final class ThorHorn extends SimplePolymerItem {
   static final int CAPACITY=9;
   static final TagKey<Item> DRINKS=TagKey.create(Registries.ITEM,id("horn_drinks"));
   static final Consumable SIP=Consumables.defaultDrink().consumeSeconds(1f).build();
@@ -51,6 +51,21 @@ final class ThorHorn extends SimplePolymerItem {
     items.put("thor_horn",Registry.register(BuiltInRegistries.ITEM,key,new ThorHorn(props)));
   }
 
+  public static boolean legendaryName(String name){
+    return name != null && "Gjallarhorn".equalsIgnoreCase(name.strip());
+  }
+
+  public static boolean renamed(ItemStack input, String next){
+    if (!input.is(items.get("thor_horn")) || !legendaryName(next)) return false;
+    var previous = input.get(DataComponents.CUSTOM_NAME);
+    return previous == null || !legendaryName(previous.getString());
+  }
+
+  public static void awardRename(ServerPlayer player){
+    var adv = player.level().getServer().getAdvancements().get(id("explore/gjallarhorn"));
+    if (adv != null) player.getAdvancements().award(adv,"rename");
+  }
+
   static int charges(ItemStack horn){
     var fill=horn.get(FILL);
     return fill==null?0:fill.charges();
@@ -63,9 +78,13 @@ final class ThorHorn extends SimplePolymerItem {
     out.remove(DataComponents.USE_REMAINDER);
     if(fill==null)out.remove(DataComponents.CONSUMABLE);
     else out.set(DataComponents.CONSUMABLE,SIP);
-    out.set(DataComponents.ITEM_MODEL,id("thor_horn"));
-    out.set(DataComponents.CUSTOM_NAME,Component.translatableWithFallback(
+    var name=original.get(DataComponents.CUSTOM_NAME);
+    boolean special=name!=null && legendaryName(name.getString());
+    out.set(DataComponents.ITEM_MODEL,id(special ? "gjallarhorn" : "thor_horn"));
+    out.set(DataComponents.ITEM_NAME,Component.translatableWithFallback(
         "item.festive_winter.thor_horn","Рог Тора").withColor(0xFFD572));
+    if(name==null) out.remove(DataComponents.CUSTOM_NAME);
+    else out.set(DataComponents.CUSTOM_NAME,name);
     var label=Component.literal("Содержимое: ");
     if(fill==null)label.append("пусто");
     else if(fill.drink().is(items.get("cocoa")))label.append("Горячее какао");

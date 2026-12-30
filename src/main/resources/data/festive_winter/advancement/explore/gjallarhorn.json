@@ -1,0 +1,17 @@
+{
+  "parent": "festive_winter:explore/root",
+  "display": {
+    "icon": {
+      "id": "minecraft:goat_horn",
+      "components": {"minecraft:item_model": "festive_winter:gjallarhorn"}
+    },
+    "title": "Зов Хеймдалля",
+    "description": "На наковальне дайте Рогу Тора имя Gjallarhorn. Награда — 150 опыта и Сердце моря.",
+    "frame": "challenge",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": true
+  },
+  "criteria": {"rename": {"trigger": "minecraft:impossible"}},
+  "rewards": {"experience": 150, "loot": ["festive_winter:gjallarhorn"]}
+}

@@ -20,6 +20,45 @@ import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 
 public class Smoke {
+  @GameTest public void renameHorn(GameTestHelper h) {
+    var l=h.getLevel();
+    var p=h.makeMockServerPlayerInLevel();
+    try {
+      p.giveExperienceLevels(20);
+      var item=(ThorHorn)Winter.items.get("thor_horn");
+      var horn=new ItemStack(item);
+      horn.set(ThorHorn.FILL,new ThorHorn.Fill(new ItemStack(Winter.items.get("cocoa")),4));
+      horn.set(DataComponents.CONSUMABLE,ThorHorn.SIP);
+      var ctx=p.connection.getPacketContext();
+      var adv=Objects.requireNonNull(l.getServer().getAdvancements().get(Winter.id("explore/gjallarhorn")));
+      int i=0;
+      for(String name:List.of("Гром","Gjallarhorn","Thunder","gjallarhorn","")){
+        var menu=new net.minecraft.world.inventory.AnvilMenu(1,p.getInventory());
+        menu.getSlot(0).set(horn);
+        menu.setItemName(name);
+        var slot=menu.getSlot(2);
+        if(!slot.mayPickup(p)||slot.getItem().isEmpty())throw new AssertionError("anvil "+i);
+        if(i<2 && p.getAdvancements().getOrStartProgress(adv).isDone())throw new AssertionError("preview");
+        if(i==1){
+          horn=menu.quickMoveStack(p,2);
+          for(int k=0;k<p.getInventory().getContainerSize();k++)
+            if(p.getInventory().getItem(k).is(item))horn=p.getInventory().removeItemNoUpdate(k);
+        }else{
+          horn=slot.remove(1);
+          slot.onTake(p,horn);
+        }
+        var view=item.getPolymerItemStack(horn,TooltipFlag.NORMAL,ctx,l.registryAccess());
+        var model=Winter.id(i==1||i==3?"gjallarhorn":"thor_horn");
+        if(!model.equals(view.get(DataComponents.ITEM_MODEL))||ThorHorn.charges(horn)!=4
+            ||(!name.isEmpty()&&!view.getHoverName().getString().equals(name))
+            ||(name.isEmpty()&&view.has(DataComponents.CUSTOM_NAME)))throw new AssertionError("view "+i+" "+view);
+        if(p.getInventory().countItem(Items.HEART_OF_THE_SEA)!=(i==0?0:1))throw new AssertionError("reward "+i);
+        i++;
+      }
+      System.out.println("GJALLAR_OK single reward, shift click, reset, 4 charges");
+      h.succeed();
+    } finally {l.getServer().getPlayerList().remove(p);}
+  }
   @GameTest(maxTicks=100)
   public void buildQueue(GameTestHelper h) {
     var l=h.getLevel();
