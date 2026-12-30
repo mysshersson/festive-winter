@@ -46,7 +46,11 @@ class NordicRulesTest {
     assertFalse(vanillaReward("bifrost_shard"));
     assertFalse(vanillaReward("festive_winter:bifrost_shard"));
     assertTrue(vanillaReward("echo_shard"));
-    assertTrue(new EndgameConfig().eliteLoot.keySet().stream().allMatch(NordicRules::vanillaReward));
+    var cfg=new EndgameConfig();
+    assertTrue(cfg.eliteLoot.keySet().stream().allMatch(NordicRules::vanillaReward));
+    assertTrue(cfg.fallLoot.keySet().stream().allMatch(NordicRules::vanillaReward));
+    assertTrue(cfg.junkLoot.keySet().stream().allMatch(NordicRules::vanillaReward));
+    assertFalse(cfg.junkLoot.isEmpty());
   }
   @Test void frostbite(){
     assertEquals(3,stacks(4));assertEquals(0,stacks(-1));assertEquals(2,stacks(2));

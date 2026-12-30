@@ -117,10 +117,27 @@ public class Smoke {
       winter.api.FimbulvetrApi.clearFrostbiteAndGrantWarmth(p,28);
       if(frost.stacks!=0||frost.immuneUntil<=Winter.now())throw new AssertionError("warm");
       var falls=FimbulvetrManager.active.falls;
+      // 1. Claiming a shard-bearing Bifrost yields shards + guaranteed loot
+      p.getInventory().clearContent();
       if(!falls.place(l,p.blockPosition(),500,600))throw new AssertionError("place");
       var marker=falls.markers.values().iterator().next();
       if(!BifrostFall.claim(p,marker.entity())||BifrostFall.claim(p,marker.entity()))throw new AssertionError("claim");
       if(p.getInventory().countItem(Winter.items.get("bifrost_shard"))!=falls.budget.limit)throw new AssertionError("cap");
+      int totalItemsAfterShard=0;
+      for(int slot=0;slot<p.getInventory().getContainerSize();slot++)totalItemsAfterShard+=p.getInventory().getItem(slot).getCount();
+      if(totalItemsAfterShard<=falls.budget.limit)throw new AssertionError("expected bonus loot alongside shard");
+      // 2. Claiming a regular (0-shard) Bifrost MUST ALWAYS yield guaranteed loot (even if junk/common)
+      p.getInventory().clearContent();
+      if(!falls.place(l,p.blockPosition(),10,600))throw new AssertionError("place non-shard");
+      var nonShardMarker=falls.markers.values().iterator().next();
+      BifrostFall.beam(l,nonShardMarker.entity(),false,false,3);
+      if(!BifrostFall.claim(p,nonShardMarker.entity()))throw new AssertionError("claim non-shard");
+      int totalNonShardItems=0;
+      for(int slot=0;slot<p.getInventory().getContainerSize();slot++)totalNonShardItems+=p.getInventory().getItem(slot).getCount();
+      if(totalNonShardItems<1)throw new AssertionError("every Bifrost must drop guaranteed loot");
+      // 3. Even if both config loot tables are cleared, rollGuaranteedLoot still falls back to snowballs
+      var fallbackDrops=BifrostFall.rollGuaranteedLoot(Map.of(),Map.of(),0.0,new Random(1));
+      if(fallbackDrops.isEmpty()||fallbackDrops.getFirst().isEmpty())throw new AssertionError("fallback loot empty");
       FimbulvetrManager.stop();
       if(original!=s.overworld().getOverworldClockTime()||winter.api.FimbulvetrApi.isActive())throw new AssertionError("restore");
       h.succeed();
