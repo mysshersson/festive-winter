@@ -83,6 +83,10 @@ final class NordicItem extends SimplePolymerItem {
     });
   }
 
+  @Override public Component getName(ItemStack stack){
+    return title;
+  }
+
   @Override public void modifyBasePolymerItemStack(ItemStack out,ItemStack original,
       net.fabricmc.fabric.api.networking.v1.context.PacketContext ctx,HolderLookup.Provider lookup){
     out.set(DataComponents.ITEM_MODEL,BuiltInRegistries.ITEM.getKey(carrier));

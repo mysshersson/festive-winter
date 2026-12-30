@@ -71,6 +71,11 @@ public final class ThorHorn extends SimplePolymerItem {
     return fill==null?0:fill.charges();
   }
 
+  @Override public Component getName(ItemStack stack){
+    return Component.translatableWithFallback("item.festive_winter.thor_horn","Рог Тора")
+        .withStyle(s->s.withColor(0xFFD572).withItalic(false));
+  }
+
   @Override public void modifyBasePolymerItemStack(ItemStack out,ItemStack original,
       PacketContext ctx,HolderLookup.Provider lookup){
     var fill=original.get(FILL);

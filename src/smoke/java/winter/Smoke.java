@@ -45,10 +45,18 @@ public class Smoke {
       for(int slot:new int[]{4,11,13,15,29,31,33,37,43})
         if(storm.getGuiElement(slot)==null)throw new AssertionError("storm "+slot);
       state.ready=0;
-      for(var i:Winter.items.values())if(i instanceof NordicItem){
+      for(var i:Winter.items.values())if(i instanceof NordicItem relic){
         var view=eu.pb4.polymer.core.api.item.PolymerItemUtils.getPolymerItemStack(
             new ItemStack(i),p.connection.getPacketContext(),l.registryAccess());
         if(view.isEmpty()||view.get(DataComponents.LORE)==null)throw new AssertionError("polymer "+i);
+        if(!view.getHoverName().getString().equals(relic.title.getString())||view.getHoverName().getStyle().isItalic())
+          throw new AssertionError("name "+relic.key+" -> "+view.getHoverName()+" server="+new ItemStack(i).getHoverName());
+        var renamed=new ItemStack(i);
+        var label=net.minecraft.network.chat.Component.literal("Север");
+        renamed.set(DataComponents.CUSTOM_NAME,label);
+        var named=eu.pb4.polymer.core.api.item.PolymerItemUtils.getPolymerItemStack(
+            renamed,p.connection.getPacketContext(),l.registryAccess());
+        if(!named.getHoverName().getString().equals("Север"))throw new AssertionError("lost anvil name "+relic.key);
       }
       var vessel=new ItemStack(Winter.items.get("mimir_vessel"));
       p.setExperienceLevels(30);p.setExperiencePoints(0);
@@ -1623,6 +1631,7 @@ public class Smoke {
     h.succeed();
   }
 }
+
 
 
 

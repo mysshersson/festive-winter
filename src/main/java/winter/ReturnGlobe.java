@@ -36,6 +36,11 @@ public final class ReturnGlobe extends SimplePolymerItem {
     items.put(NAME,Registry.register(BuiltInRegistries.ITEM,key,new ReturnGlobe(props)));
   }
 
+  @Override public Component getName(ItemStack stack){
+    return Component.translatableWithFallback("item.festive_winter.return_snowglobe","Снежный шар возврата")
+        .withStyle(s->s.withColor(0x76FFF4).withItalic(false));
+  }
+
   private static boolean ready(ServerPlayer p,ItemStack globe){
     if(p.level().dimension()!=Level.OVERWORLD){
       p.sendOverlayMessage(Component.literal("Работает только в Верхнем мире"));
