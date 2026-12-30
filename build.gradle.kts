@@ -1,5 +1,5 @@
 plugins { id("net.fabricmc.fabric-loom") version "1.20.2" }
-version = "0.12.7"
+version = "0.12.8"
 group = "winter"
 repositories { maven("https://maven.nucleoid.xyz/"); mavenCentral() }
 dependencies {

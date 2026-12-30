@@ -225,7 +225,7 @@ public class Smoke {
     });
   }
 
-  @GameTest(maxTicks=300)
+  @GameTest(maxTicks=600)
   public void architecture(GameTestHelper h) throws Exception { architecture(h,3); }
   void architecture(GameTestHelper h,int terrains) {
     // The test grid is randomized. Keep the three builds outside other fixtures

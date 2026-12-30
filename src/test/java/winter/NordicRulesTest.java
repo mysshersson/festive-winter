@@ -47,6 +47,7 @@ class NordicRulesTest {
     assertFalse(vanillaReward("festive_winter:bifrost_shard"));
     assertTrue(vanillaReward("echo_shard"));
     var cfg=new EndgameConfig();
+    assertEquals(10,cfg.runeSeconds);
     assertTrue(cfg.eliteLoot.keySet().stream().allMatch(NordicRules::vanillaReward));
     assertTrue(cfg.fallLoot.keySet().stream().allMatch(NordicRules::vanillaReward));
     assertTrue(cfg.junkLoot.keySet().stream().allMatch(NordicRules::vanillaReward));

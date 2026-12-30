@@ -6,10 +6,12 @@ import java.util.*;
 import net.fabricmc.loader.api.FabricLoader;
 
 final class EndgameConfig {
+  static final int CURRENT_CONFIG_VERSION=2;
   static EndgameConfig C;
   enum Mode { PER_EVENT_CAP, PER_FALL }
+  int configVersion=0;
   Mode shardDropMode=Mode.PER_EVENT_CAP;
-  int sackSeconds=5400, lanternSeconds=21600, runeSeconds=150, vesselSeconds=3,
+  int sackSeconds=5400, lanternSeconds=21600, runeSeconds=10, vesselSeconds=3,
       globalSeconds=86400, confirmSeconds=5, durationSeconds=600;
   int trailLength=13, fallProtectionSeconds=6, fallMinSeconds=30, fallMaxSeconds=40,
       clusterRadius=80, minDistance=40, maxDistance=90, targetAttempts=48, markerSeconds=90,
@@ -66,11 +68,23 @@ final class EndgameConfig {
     var path=FabricLoader.getInstance().getConfigDir().resolve("festive_winter_endgame.json");
     var gson=new GsonBuilder().setPrettyPrinting().create();
     try {
-      if(!Files.exists(path)) Files.writeString(path,gson.toJson(new EndgameConfig()),StandardOpenOption.CREATE_NEW);
+      if(!Files.exists(path)){
+        var defaults=new EndgameConfig();
+        defaults.configVersion=CURRENT_CONFIG_VERSION;
+        Files.writeString(path,gson.toJson(defaults),StandardOpenOption.CREATE_NEW);
+      }
       C=gson.fromJson(Files.readString(path),EndgameConfig.class);
       if(C==null) C=new EndgameConfig();
-      if(C.junkLoot==null) C.junkLoot=defaultJunkLoot();
+      boolean migrated=false;
+      if(C.configVersion<CURRENT_CONFIG_VERSION){
+        if(C.runeSeconds==150) C.runeSeconds=10;
+        C.configVersion=CURRENT_CONFIG_VERSION;
+        migrated=true;
+      }
+      if(C.junkLoot==null){ C.junkLoot=defaultJunkLoot(); migrated=true; }
+      if(migrated) Files.writeString(path,gson.toJson(C));
       C.sackSeconds=Math.clamp(C.sackSeconds,3600,7200);
+      C.runeSeconds=Math.clamp(C.runeSeconds,1,86400);
       C.fallMinSeconds=Math.clamp(C.fallMinSeconds,1,86400);
       C.fallMaxSeconds=Math.clamp(C.fallMaxSeconds,C.fallMinSeconds,86400);
       C.minDistance=Math.clamp(C.minDistance,1,512);
